@@ -8,6 +8,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { esc } from "../lib/page.js";
 import { fetchText } from "../lib/web.js";
 import { fetchReadable, normalizeUrl } from "../lib/reader.js";
+import { settings } from "../lib/settings.js";
 import { unescapeEntities } from "../lib/mime.js";
 
 export const path = "/surfer";
@@ -162,6 +163,9 @@ export const routes = [
     },
   },
   {
+    // reading mode: structured article html on the site chrome —
+    // headings, paragraphs, lists, quotes, links and images survive,
+    // ads and cookie banners don't. plain phone styling, no client js.
     method: "GET",
     pattern: "/surfer/read",
     fn: async (c) => {
@@ -178,14 +182,24 @@ export const routes = [
           actions: [["surfer", "/surfer"]],
         });
       }
+      const t = settings.get("ui");
+      const css = `
+.rdr{padding:0 10px;}
+.rdr p{margin:7px 0;}
+.rdr h3,.rdr h4,.rdr h5{margin:10px 0 2px;}
+.rdr ul,.rdr ol{margin:7px 0;padding-left:20px;}
+.rdr li{margin:2px 0;}
+.rdr blockquote{margin:7px 0 0 10px;padding-left:8px;border-left:2px solid ${t.line};}
+.rdr pre{margin:7px 0;}`;
       const body = `
 <div class="body"><b>${esc(page.title)}</b></div>
-<div class="body small">${esc(page.host)}</div>
-<div class="body"><pre>${esc(page.text)}</pre></div>
+<div class="body small">${esc(page.host)}${page.engine ? " | " + esc(page.engine) : ""}</div>
+<div class="rdr">${page.html}</div>
 ${page.trimmed ? `<div class="body small">(trimmed)</div>` : ""}`;
       return c.send({
         title: "read",
         body,
+        css,
         actions: [["open raw", page.finalUrl]],
       });
     },

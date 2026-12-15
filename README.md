@@ -22,7 +22,7 @@ All credit to https://github.com/codefl0w/MiniOS for the inspiration.
 | mail | plain imap, read only, as many accounts as you put in the .env |
 | calendar | google calendar through a refresh token, read only |
 | news | three topics from google news rss, articles open in the reading mode |
-| surfer | search via duckduckgo lite plus a reading mode that strips pages to text, past searches saved |
+| surfer | search via duckduckgo lite, reading mode scores pages like a reader app and falls back to jina, past searches saved |
 | mistral | ai chat used as a search replacement, system prompt editable in settings |
 
 Every app checks for its own credentials at startup and hides itself when
@@ -109,6 +109,19 @@ Soft deletes work the same as on my pc: a delete on the phone only moves
 the note into a trash column, and it stays recoverable there for 30 days.
 The phone app pretends trashed notes do not exist, a pc client can show
 them and restore them.
+
+## The reader
+
+Reading mode follows MiniOS (github.com/codefl0w/MiniOS): the page is parsed into
+a tree, nodes are scored like Mozilla's reader view (class hints, comma counts,
+link density), and the winning region is sanitized (ads, cookie banners,
+sidebars, popups and hidden nodes dropped) before it is re-serialized as a small
+html subset in the site theme: headings, paragraphs, lists, quotes, links and
+images. Pages that need js or sit behind a challenge go through r.jina.ai, html
+flavor first, markdown as the second try. Articles are cached in memory for
+30 minutes (READER_CACHE_TTL seconds, optional JINA_API_KEY). Wikipedia keeps
+its sanctioned api path, google news links keep their decoder. News stays
+plain text on purpose; the structured rendering lives in surfer.
 
 ## Settings
 
