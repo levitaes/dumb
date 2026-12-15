@@ -97,12 +97,12 @@ const MATH_MODES = {
   mixed: { name: "mental math", gen: genMixed, hint: "+ - × ÷ with 2-3 digit numbers" },
 };
 
-// t9-friendly integer parse. in letter mode the phone still presses
-// number keys, so every letter maps back to the digit of its key:
-// "pqr" and "s" are a 7, "wxyz" is a 9, and typing "jm" meaning 56
-// just works. inner spaces become zeros (some phones give a space for
-// the 0 key), "65.536" and "65,536" are thousands separators, other
-// punctuation (the 1-key) is dropped. nothing usable left: null.
+// t9-friendly integer parse, the whole keypad: in letter mode the
+// phone still presses number keys, so every letter maps back to the
+// digit of its key ("pqr" and "s" are a 7), a space is the 0 key, and
+// the 1 key's punctuation (. , ? ! - : ; ') is a 1. "pt" is 78, "g "
+// is 40, "..m" is 116, digits mix in freely. anything else drops;
+// nothing usable left: null, the caller ignores it without penalty.
 const T9 = {
   a: "2", b: "2", c: "2", d: "3", e: "3", f: "3",
   g: "4", h: "4", i: "4", j: "5", k: "5", l: "5",
@@ -117,11 +117,9 @@ function parseAnswer(s) {
     if (ch >= "0" && ch <= "9") out += ch;
     else if (T9[ch]) out += T9[ch];
     else if (ch === " ") out += "0"; // the 0 key in letter mode
-    else if (ch === "." || ch === ",") out += ch;
+    else if (".,?!-:;'".includes(ch)) out += "1"; // the 1 key in letter mode
   }
-  if (/^-?\d{1,3}(\.\d{3})+$/.test(out)) out = out.replace(/\./g, "");
-  else if (/^-?\d{1,3}(,\d{3})+$/.test(out)) out = out.replace(/,/g, "");
-  if (!/^-?\d+$/.test(out)) return null;
+  if (!/^\d+$/.test(out)) return null;
   return Number(out);
 }
 
