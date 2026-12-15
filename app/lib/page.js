@@ -16,28 +16,22 @@ export function redirect(to) {
   });
 }
 
-// the home screen: a plain list by default; the classic icon grid
-// stays one config flip away (settings → ui → layout: grid)
+// the home screen: a plain list by default; a label grid is one
+// config flip away (settings -> ui -> grid home)
 export function homeScreen(c, apps) {
   const ui = settings.get("ui");
 
   if (ui.layout === "grid") {
     const t = ui;
-    const iconSize = Number(ui.icon_size) || 40;
     const cellH = Number(ui.cell_height) || 76;
-    const showIcons = ui.show_icons !== false;
     const css = `
 .drawer{width:100%;overflow:hidden;padding:4px 0;}
 .appcell{float:left;width:33%;height:${cellH}px;text-align:center;padding:6px 0;}
 .appcell a{display:block;color:${t.fg};}
-.appcell img{width:${iconSize}px;height:${iconSize}px;border:0;display:block;margin:0 auto 3px;}
 .label{display:block;font-size:10px;line-height:10px;word-wrap:break-word;}
 .clear{clear:both;}`;
     const cells = apps
-      .map((a) => {
-        const icon = showIcons ? `<img src="/icon/${esc(a.icon)}" alt="">` : "";
-        return `<div class="appcell"><a href="${esc(a.url)}">${icon}<span class="label">${esc(a.name)}</span></a></div>`;
-      })
+      .map((a) => `<div class="appcell"><a href="${esc(a.url)}"><span class="label">${esc(a.name)}</span></a></div>`)
       .join("");
     return { body: `<div class="drawer">${cells}<div class="clear"></div></div>`, css };
   }

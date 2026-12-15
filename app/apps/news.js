@@ -1,26 +1,43 @@
-// news.js — google news in three topics (world, tech, germany — english
-// articles only), as minimal as the other apps: a headline and a source
+// news.js — google news with the topics you pick in settings, english
+// articles only, as minimal as the other apps: a headline and a source
 // line, tap to read the article inside the app via reading mode.
-// no descriptions, no images, no settings.
+// no descriptions, no images.
 import { esc } from "../lib/page.js";
+import { settings } from "../lib/settings.js";
 import { fetchText } from "../lib/web.js";
 import { resolveGoogleNews, fetchReadable } from "../lib/reader.js";
 import { unescapeEntities } from "../lib/mime.js";
 
 export const path = "/news";
-export const meta = { desc: "three topics" };
+export const meta = { desc: "topics you pick" };
 
 const TTL = Number(process.env.NEWS_CACHE_TTL || 900);
 const LIMIT = 15;
 
-// english articles; the germany topic is the search-based feed: the
-// "edition" trick (gl=DE) is blocked/ineffective, but news search for
-// "Germany" gives exactly what we want - english coverage about germany
-const TOPICS = {
-  world: "https://news.google.com/rss/headlines/section/topic/WORLD?hl=en-US&gl=US&ceid=US:en",
-  tech: "https://news.google.com/rss/headlines/section/topic/TECHNOLOGY?hl=en-US&gl=US&ceid=US:en",
-  germany: "https://news.google.com/rss/search?q=Germany&hl=en-US&gl=US&ceid=US:en",
-};
+// the eight google topics, alphabetical
+const TOPICS = [
+  "business", "entertainment", "health", "nation",
+  "science", "sports", "technology", "world",
+];
+const NATIONS = ["germany", "japan", "us"];
+const US_EDITION = "hl=en-US&gl=US&ceid=US:en";
+
+// google only serves the us edition on topic feeds, so NATION for other
+// countries runs on the search feed under the hood. the other topics
+// always use the us english edition.
+function topicFeedUrl(topic, nation) {
+  if (topic === "nation" && nation !== "us") {
+    const q = nation === "japan" ? "Japan" : "Germany";
+    return `https://news.google.com/rss/search?q=${q}&${US_EDITION}`;
+  }
+  return `https://news.google.com/rss/headlines/section/topic/${topic.toUpperCase()}?${US_EDITION}`;
+}
+
+function visibleTopics() {
+  const cfg = settings.get("news");
+  const ticked = TOPICS.filter((t) => (cfg.topics || {})[t] === true);
+  return ticked.length ? ticked : TOPICS.filter((t) => t === "world");
+}
 
 const feeds = new Map(); // topic -> { ts, items: [{title, source, url, ts}] }
 
@@ -56,8 +73,9 @@ function parseFeed(xml) {
 }
 
 async function getFeed(topic, force = false) {
-  const url = TOPICS[topic];
-  if (!url) return null;
+  if (!TOPICS.includes(topic)) return null;
+  const nation = settings.get("news").nation || "germany";
+  const url = topicFeedUrl(topic, nation);
   const cached = feeds.get(topic);
   if (!force && cached && Date.now() - cached.ts < TTL) return cached;
   const data = { ts: Date.now(), items: [], error: "" };
@@ -89,8 +107,10 @@ export const routes = [
     method: "GET",
     pattern: "/news",
     fn: (c) => {
+      const list = visibleTopics();
       let body = "";
-      for (const t of Object.keys(TOPICS)) {
+      if (!list.length) body += `<div class="body small">no topics ticked - pick some in settings</div>`;
+      for (const t of list) {
         body += `<a class="row" href="/news/${t}"><b>${esc(t)}</b></a>`;
       }
       return c.send({ title: "news", body });
@@ -101,7 +121,7 @@ export const routes = [
     pattern: "/news/:topic",
     fn: async (c) => {
       const topic = String(c.params[0] || "").toLowerCase();
-      if (!TOPICS[topic]) return c.redirect("/news");
+      if (!TOPICS.includes(topic)) return c.redirect("/news");
       const feed = await getFeed(topic, c.q.get("refresh") === "1");
       let body = ``;
       if (feed.error) body += `<div class="err">${esc(feed.error)}</div>`;

@@ -33,6 +33,17 @@ const DEFAULTS = {
       "question. If truly ambiguous, pick the most common interpretation " +
       "and answer that.",
   },
+  news: {
+    // which country the NATION topic covers. the us edition is the only
+    // one google serves on topic feeds, so germany and japan use the
+    // search feed under the hood
+    nation: "germany",
+    topics: {
+      business: false, entertainment: false, health: false,
+      nation: true, science: false, sports: false,
+      technology: true, world: true,
+    },
+  },
   maps: {
     // "city" is the area clarifier: the default prefill for new trips, each
     // trip carries its own. appended at go time: "Main Square" becomes
@@ -58,8 +69,7 @@ const DEFAULTS = {
   },
   ui: {
     bg: "#000000", fg: "#e8e8e8", dim: "#6b6b6b", accent: "#af5f00", line: "#1c1c1c",
-    font_size: 14, layout: "list",
-    show_icons: true, icon_size: 40, cell_height: 76,
+    font_size: 14, layout: "list", cell_height: 76,
   },
 };
 

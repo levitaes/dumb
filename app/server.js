@@ -12,16 +12,16 @@ import * as pairpin from "./lib/pairpin.js";
 import { toRe } from "./lib/web.js";
 
 const APPS = [
-  { name: "Weather", icon: "weather.png", module: "./apps/weather.js" },
-  { name: "Notes", icon: "notes.png", module: "./apps/notes.js" },
-  { name: "Maps", icon: "maps.png", module: "./apps/maps.js" },
-  { name: "Mail", icon: "gmail.png", module: "./apps/mail.js" },
-  { name: "Calendar", icon: "calendar.png", module: "./apps/calendar.js" },
-  { name: "Boards", icon: "boards.png", module: "./apps/boards.js" },
-  { name: "Mistral", icon: "ai.png", module: "./apps/mistral.js" },
-  { name: "News", icon: "news.png", module: "./apps/news.js" },
-  { name: "Surfer", icon: "surfer.png", module: "./apps/surfer.js" },
-  { name: "Settings", icon: "settings.png", module: "./apps/settingsapp.js" },
+  { name: "Weather", module: "./apps/weather.js" },
+  { name: "Notes", module: "./apps/notes.js" },
+  { name: "Maps", module: "./apps/maps.js" },
+  { name: "Mail", module: "./apps/mail.js" },
+  { name: "Calendar", module: "./apps/calendar.js" },
+  { name: "Boards", module: "./apps/boards.js" },
+  { name: "Mistral", module: "./apps/mistral.js" },
+  { name: "News", module: "./apps/news.js" },
+  { name: "Surfer", module: "./apps/surfer.js" },
+  { name: "Settings", module: "./apps/settingsapp.js" },
 ];
 
 // load apps; a module that throws (e.g. notes without the dashboard mount)
@@ -120,23 +120,6 @@ async function pinPage(req, method) {
   return page(null, { title: "pair", body: pinFormHtml(err), noTop: true });
 }
 
-// ---- icons (only used by the optional grid layout) ----
-const BLANK_ICON = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=",
-  "base64"
-);
-function serveIcon(path) {
-  const name = path.split("/").pop() || "";
-  if (!name.includes("..")) {
-    const f = `/app/icons/${name}`;
-    if (existsSync(f)) {
-      return new Response(Bun.file(f), {
-        headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=86400" },
-      });
-    }
-  }
-  return new Response(BLANK_ICON, { headers: { "Content-Type": "image/png" } });
-}
 
 // ---- context handed to every route handler ----
 function makeCtx(req, url, method, user) {
@@ -183,7 +166,6 @@ function homePage(c) {
     name: a.name,
     desc: a.mod.meta?.desc || "",
     url: a.mod.path || "/",
-    icon: a.icon,
   }));
   const { body, css } = homeScreen(c, apps);
   return page(c, { title: "apps", body, css, noTop: true });
@@ -204,7 +186,6 @@ async function handle(req) {
       headers: { Location: "/login", "Set-Cookie": "sid=; Path=/; Secure; HttpOnly; Max-Age=0" },
     });
   }
-  if (path.startsWith("/icon/")) return serveIcon(path);
 
   const user = auth.currentUser(req);
   if (!user) return redirect("/login");

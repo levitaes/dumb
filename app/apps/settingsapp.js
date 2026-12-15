@@ -32,7 +32,7 @@ export const routes = [
     pattern: "/settings",
     fn: (c) => {
       const sections = [
-        ["weather"], ["maps"], ["mistral"], ["boards"], ["mail"],
+        ["weather"], ["news"], ["maps"], ["mistral"], ["boards"], ["mail"],
         ["calendar"], ["apps"], ["ui"], ["about"],
       ];
       let body = "";
@@ -68,6 +68,52 @@ ${field("unit", select("temperature_unit", ["celsius", "fahrenheit"], w.temperat
 <input type="submit" value="save">
 </form>`;
       return c.send({ title: "weather", body, nav: NAV });
+    },
+  },
+  {
+    // the eight google topics as checkboxes (unique field names, the
+    // phone's serializer can not handle shared ones) plus the nation
+    // select for the NATION topic
+    method: ["GET", "POST"],
+    pattern: "/settings/news",
+    fn: async (c) => {
+      const TOPICS = [
+        "business", "entertainment", "health", "nation",
+        "science", "sports", "technology", "world",
+      ];
+      const NATIONS = ["germany", "japan", "us"];
+
+      if (c.method === "POST") {
+        const fd = await c.form();
+        const topics = {};
+        let anyField = false;
+        for (const t of TOPICS) {
+          if (fd.has(`topic_${t}`)) anyField = true;
+          topics[t] = fd.get(`topic_${t}`) === "on";
+        }
+        if (fd.has("nation")) anyField = true;
+        // no fields at all => the phone posted a mangled form: ignore it
+        if (!anyField) return c.redirect("/settings/news");
+        const nation = NATIONS.includes(String(fd.get("nation"))) ? String(fd.get("nation")) : "germany";
+        settings.set("news", { topics, nation });
+        return c.redirect("/settings/news");
+      }
+
+      const m = settings.get("news");
+      const rows = TOPICS.map((t) => {
+        const on = (m.topics || {})[t] === true ? " checked" : "";
+        return `<div class="field"><label>${esc(t)}</label>
+<input type="checkbox" name="topic_${esc(t)}" value="on"${on}></div>`;
+      }).join("");
+      const body = `
+<form method="post" action="/settings/news">
+${rows}
+${field("nation (what the NATION topic covers)",
+  `<select name="nation">${NATIONS.map((n) => `<option value="${n}"${(m.nation || "germany") === n ? " selected" : ""}>${n}</option>`).join("")}</select>`)}
+<input type="submit" value="save">
+</form>
+<div class="body small">the other topics always use the us english edition.</div>`;
+      return c.send({ title: "news", body, nav: NAV });
     },
   },
   {
@@ -261,11 +307,10 @@ ${field("order (one per line)", `<textarea name="order" rows="9">${esc(order.joi
       if (c.method === "POST") {
         await saveFrom(c, "ui", {
           bg: "str", fg: "str", dim: "str", accent: "str", line: "str",
-          font_size: "num", icon_size: "num", cell_height: "num",
+          font_size: "num", cell_height: "num",
         });
         settings.set("ui", {
           layout: (await c.f("grid")) === "1" ? "grid" : "list",
-          show_icons: (await c.f("show_icons")) === "1",
         });
         return c.redirect("/settings/ui");
       }
@@ -281,8 +326,6 @@ ${field("accent", text("accent", ui.accent))}
 ${field("lines", text("line", ui.line))}
 ${field("font size", text("font_size", ui.font_size, "number"))}
 ${field("grid home", chk("grid", ui.layout === "grid"))}
-${field("grid icons", chk("show_icons", ui.show_icons !== false))}
-${field("grid: icon size", text("icon_size", ui.icon_size, "number"))}
 ${field("grid: cell height", text("cell_height", ui.cell_height, "number"))}
 <input type="submit" value="save">
 </form>`;
