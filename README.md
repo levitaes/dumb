@@ -8,7 +8,7 @@ Every page is plain html with links and forms, with the server rendering everyth
   
 It's one Bun process, no build step, no node_modules.
 
-All credit to https://github.com/codefl0w/MiniOS for the inspiratio.
+All credit to https://github.com/codefl0w/MiniOS for the inspiration.
 
 ![the home screen on the phone](github_res/home.png)
 
