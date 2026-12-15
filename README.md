@@ -24,6 +24,7 @@ All credit to https://github.com/codefl0w/MiniOS for the inspiration.
 | news | three topics from google news rss, articles open in the reading mode |
 | surfer | search via duckduckgo lite, reading mode scores pages like a reader app and falls back to jina, past searches saved |
 | mistral | ai chat used as a search replacement, system prompt editable in settings |
+| games | trivia, mental math and blackjack, one screen per move, built for the d-pad |
 
 Every app checks for its own credentials at startup and hides itself when
 something is missing. Start with an empty .env and add keys as you go.
@@ -125,7 +126,8 @@ plain text on purpose; the structured rendering lives in surfer.
 
 ## Settings
 
-Theme colors, font size, which apps show and in what order, weather
-location, train routes, mail and calendar cache, the mistral system prompt.
+Theme colors, font size, which apps show and in what order, which games
+are on, weather location, train routes, mail and calendar cache, the mistral
+system prompt.
 All in the settings app, stored in data/settings.json. Nothing secret goes
 in there, keys live in the .env.

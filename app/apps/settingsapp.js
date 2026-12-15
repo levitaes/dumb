@@ -32,8 +32,8 @@ export const routes = [
     pattern: "/settings",
     fn: (c) => {
       const sections = [
-        ["weather"], ["news"], ["maps"], ["mistral"], ["boards"], ["mail"],
-        ["calendar"], ["apps"], ["ui"], ["about"],
+        ["weather"], ["news"], ["games"], ["maps"], ["mistral"], ["boards"],
+        ["mail"], ["calendar"], ["apps"], ["ui"], ["about"],
       ];
       let body = "";
       for (const [name] of sections) {
@@ -114,6 +114,44 @@ ${field("nation (what the NATION topic covers)",
 </form>
 <div class="body small">the other topics always use the us english edition.</div>`;
       return c.send({ title: "news", body, nav: NAV });
+    },
+  },
+  {
+    // which games show on /games, news-topics style: unique checkbox
+    // names because the phone's serializer can not handle shared ones
+    method: ["GET", "POST"],
+    pattern: "/settings/games",
+    fn: async (c) => {
+      const GAMES = [
+        ["trivia", "Trivia! - school knowledge"],
+        ["mathmind", "MathMind - mental math"],
+        ["blackjack", "Blackjack"],
+      ];
+      if (c.method === "POST") {
+        const fd = await c.form();
+        const games = {};
+        let anyField = false;
+        for (const [id] of GAMES) {
+          if (fd.has(`game_${id}`)) anyField = true;
+          games[id] = fd.get(`game_${id}`) === "on";
+        }
+        // no fields at all => the phone posted a mangled form: ignore it
+        if (!anyField) return c.redirect("/settings/games");
+        settings.set("games", games);
+        return c.redirect("/settings/games");
+      }
+      const m = settings.get("games");
+      const rows = GAMES.map(([id, label]) => {
+        const on = m[id] !== false ? " checked" : "";
+        return `<div class="field"><label>${esc(label)}</label>
+<input type="checkbox" name="game_${esc(id)}" value="on"${on}></div>`;
+      }).join("");
+      const body = `
+<form method="post" action="/settings/games">
+${rows}
+<input type="submit" value="save">
+</form>`;
+      return c.send({ title: "games", body, nav: NAV });
     },
   },
   {

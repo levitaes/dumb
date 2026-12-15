@@ -63,9 +63,13 @@ const DEFAULTS = {
     places: [],   // saved places, grows automatically
     trips: [],    // travel history: {from, to, mode, clar, ts, uses}
   },
+  games: {
+    // which games show on /games, ticked in settings > games
+    trivia: true, mathmind: true, blackjack: true,
+  },
   apps: {
     disabled: [],
-    order: ["Weather", "Notes", "Maps", "Mail", "Calendar", "Boards", "Mistral", "News", "Surfer", "Settings"],
+    order: ["Weather", "Notes", "Maps", "Mail", "Calendar", "Boards", "Mistral", "News", "Surfer", "Games", "Settings"],
   },
   ui: {
     bg: "#000000", fg: "#e8e8e8", dim: "#6b6b6b", accent: "#af5f00", line: "#1c1c1c",

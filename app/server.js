@@ -21,6 +21,7 @@ const APPS = [
   { name: "Mistral", module: "./apps/mistral.js" },
   { name: "News", module: "./apps/news.js" },
   { name: "Surfer", module: "./apps/surfer.js" },
+  { name: "Games", module: "./apps/games.js" },
   { name: "Settings", module: "./apps/settingsapp.js" },
 ];
 
