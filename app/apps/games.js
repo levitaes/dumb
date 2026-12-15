@@ -119,7 +119,7 @@ function mathPage(c, st, mode) {
   body += `
 <div class="body"><b>${esc(m.q.text)} = ?</b></div>
 <form method="post" action="/games/math/${esc(mode)}">
-<label>answer</label><input type="text" name="a">
+<label>answer</label><input type="number" inputmode="numeric" pattern="[0-9]*" name="a">
 <input type="submit" value="check">
 </form>
 <div class="body small">${esc(MATH_MODES[mode].hint)} · streak ${m.streak} · best ${m.best}</div>`;
