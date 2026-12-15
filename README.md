@@ -38,7 +38,7 @@ reverse proxy here, swap it if you use something else.
 3. `cp app/config.example.json app/config.json` and put your login in, see
    the next section
 4. edit the traefik labels in compose.yml to your domain. if you do not run
-   the notes app, also delete the `../main-website/data` volume line
+   the notes app, also delete the `../den-website/data` volume line
 5. `docker compose up -d`
 
 The site listens on port 3000 inside the container.
@@ -86,7 +86,7 @@ of this repo.
 
 For everyone else there are two options.
 
-Skip it: delete the `../main-website/data` volume line from compose.yml,
+Skip it: delete the `../den-website/data` volume line from compose.yml,
 the app turns itself off and the rest of the site keeps working.
 
 Or give it its own database:

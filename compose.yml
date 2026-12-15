@@ -11,7 +11,7 @@ services:
       # the notes app is one app among many: it merely reads/writes the
       # main dashboard's sqlite file. remove this line and notes disables
       # itself — nothing else in this project knows the dashboard exists.
-      - ../main-website/data:/dashboard
+      - ../den-website/data:/dashboard
     env_file:
       - ./app/.env
     labels:
