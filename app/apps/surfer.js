@@ -28,6 +28,12 @@ function loadHistory() {
   }
 }
 
+function clearHistory() {
+  try {
+    writeFileSync(HISTORY_FILE, JSON.stringify({ queries: [] }));
+  } catch {}
+}
+
 function saveQuery(q) {
   const list = loadHistory().filter((x) => x.toLowerCase() !== q.toLowerCase());
   list.unshift(q);
@@ -119,10 +125,20 @@ export const routes = [
           body += `<a class="row" href="/surfer/go?query=${encodeURIComponent(q)}">
 <b>${esc(q)}</b></a>`;
         }
+        body += `<div class="aline"><a href="/surfer/clear">delete</a></div>`;
       } else {
         body += `<div class="body small">a query searches, a link opens readable</div>`;
       }
       return c.send({ title: "surfer", body });
+    },
+  },
+  {
+    // wipe the saved searches
+    method: "GET",
+    pattern: "/surfer/clear",
+    fn: (c) => {
+      clearHistory();
+      return c.redirect("/surfer");
     },
   },
   {
