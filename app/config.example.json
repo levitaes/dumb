@@ -1,0 +1,9 @@
+{
+  "session_days": 90,
+  "users": {
+    "you": {
+      "salt": "generate this with the command in the README",
+      "hash": "generate this with the command in the README"
+    }
+  }
+}

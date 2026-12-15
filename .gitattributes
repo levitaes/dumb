@@ -1,0 +1,2 @@
+# linguist: the sql file is a database schema, not app logic
+*.sql linguist-language=SQL

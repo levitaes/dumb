@@ -1,0 +1,28 @@
+services:
+  dumb-website:
+    image: oven/bun:1
+    container_name: dumb-website
+    restart: unless-stopped
+    working_dir: /app
+    command: bun run /app/server.js
+    volumes:
+      - ./app:/app:ro
+      - ./data:/data
+      # the notes app is one app among many: it merely reads/writes the
+      # main dashboard's sqlite file. remove this line and notes disables
+      # itself — nothing else in this project knows the dashboard exists.
+      - ../main-website/data:/dashboard
+    env_file:
+      - ./app/.env
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.dumb.rule=Host(`dumb.levitaes.net`)"
+      - "traefik.http.routers.dumb.entrypoints=websecure"
+      - "traefik.http.routers.dumb.tls.certresolver=letsencrypt"
+      - "traefik.http.services.dumb.loadbalancer.server.port=3000"
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true

@@ -1,0 +1,116 @@
+# dumb-website
+
+**dumb** is a small bun app drawer for dumb-phones.
+It delivers needed and useful features to these devices without compromising on the "dumbphone" part.
+
+I use it on Opera Mini native v4.4, but it should run on any browser.
+Every page is plain html with links and forms, with the server rendering everything so the phone just has to display it.
+  
+It's one Bun process, no build step, no node_modules.
+
+![the home screen on the phone](github_res/home.png)
+
+## Apps
+
+| app | what it does |
+|-----|--------------|
+| weather | Open-Meteo, current values plus hourly, cached to disk |
+| notes | reads and writes the sqlite file of my main dashboard project, so notes taken on the phone show up on the pc and back. without that file the app turns itself off |
+| maps | saved places, trip history, named train routes, turn by turn text via gdir.telae.net, static maps via geoapify |
+| mail | plain imap, read only, as many accounts as you put in the .env |
+| calendar | google calendar through a refresh token, read only |
+| news | three topics from google news rss, articles open in the reading mode |
+| surfer | search via duckduckgo lite plus a reading mode that strips pages to text, past searches saved |
+| mistral | ai chat used as a search replacement, system prompt editable in settings |
+
+Every app checks for its own credentials at startup and hides itself when
+something is missing. Start with an empty .env and add keys as you go.
+
+## Self hosting
+
+You need docker with compose and a domain pointed at the box. traefik is the
+reverse proxy here, swap it if you use something else.
+
+1. clone this repo
+2. `cp .env.example app/.env` and fill in what you need
+3. `cp app/config.example.json app/config.json` and put your login in, see
+   the next section
+4. edit the traefik labels in compose.yml to your domain. if you do not run
+   the notes app, also delete the `../main-website/data` volume line
+5. `docker compose up -d`
+
+The site listens on port 3000 inside the container.
+
+## Login
+
+config.json holds a username plus an scrypt hash of the password. Generate
+both with one command, then paste the output into the file:
+
+```
+bun -e 'const{scryptSync,randomBytes}=require("crypto");const pw="yourpassword";const salt=randomBytes(16).toString("hex");console.log(JSON.stringify({session_days:90,users:{you:{salt,hash:scryptSync(pw,Buffer.from(salt,"hex"),64).toString("hex")}}},null,2))'
+```
+
+Change `you` to whatever username you want. Login with user and password
+works in any browser, the session lasts 90 days.
+
+Typing a long password on a t9 phone is no fun, so there is also a pairing
+pin. Run this on the server, then type the code into the phone once:
+
+```
+ssh yourbox /path/to/repo/newpin.sh
+```
+
+The code works for one device and dies after 30 minutes.
+
+## env vars
+
+| var | what it is |
+|-----|------------|
+| MAIL_USERNAME, MAIL_PASSWORD | first imap account. app password, not your normal one |
+| MAIL_IMAP_HOST, MAIL_IMAP_PORT | defaults to imap.gmail.com and 993 |
+| STUD_MAIL_USERNAME, STUD_MAIL_PASSWORD, STUD_MAIL_IMAP_HOST, STUD_MAIL_IMAP_PORT | second account, same pattern, leave empty to skip |
+| GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN | calendar, needs the calendar.readonly scope |
+| GOOGLE_CALENDAR_ID | defaults to primary |
+| GEOAPIFY_API_KEY | static maps, free tier is plenty |
+| MISTRAL_API_KEY, MISTRAL_MODEL | ai chat, the settings app can hold the key instead |
+| NEWS_CACHE_TTL, WEATHER_CACHE_TTL, BOARDS_CACHE_TTL | optional cache minutes |
+
+## The notes app
+
+The notes app talks to a sqlite file directly instead of running its own
+api. In my setup that file belongs to my main dashboard project, so notes
+taken on the phone show up on the pc and back. That dashboard is not part
+of this repo.
+
+For everyone else there are two options.
+
+Skip it: delete the `../main-website/data` volume line from compose.yml,
+the app turns itself off and the rest of the site keeps working.
+
+Or give it its own database:
+
+```
+mkdir -p notesdata/uploads
+sqlite3 notesdata/dashboard.db < notes.schema.sql
+```
+
+and change the volume line to:
+
+```yaml
+      - ./notesdata:/dashboard
+```
+
+The username in config.json is the username the app writes into the notes
+table. They have to match.
+
+Soft deletes work the same as on my pc: a delete on the phone only moves
+the note into a trash column, and it stays recoverable there for 30 days.
+The phone app pretends trashed notes do not exist, a pc client can show
+them and restore them.
+
+## Settings
+
+Theme colors, font size, which apps show and in what order, weather
+location, train routes, mail and calendar cache, the mistral system prompt.
+All in the settings app, stored in data/settings.json. Nothing secret goes
+in there, keys live in the .env.
