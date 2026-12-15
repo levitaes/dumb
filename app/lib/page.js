@@ -76,7 +76,7 @@ a{color:${t.fg};text-decoration:none;}
 .err{color:#d9534f;padding:6px 10px;}
 form{padding:6px 10px;}
 label{display:block;color:${t.dim};font-size:11px;margin:8px 0 2px;}
-input[type=text],input[type=password],input[type=number],select,textarea{width:100%;box-sizing:border-box;background:#111111;color:${t.fg};border:1px solid ${t.line};padding:6px;font:inherit;}
+input[type=text],input[type=password],input[type=number],input[type=tel],select,textarea{width:100%;box-sizing:border-box;background:#111111;color:${t.fg};border:1px solid ${t.line};padding:6px;font:inherit;}
 input[type=submit]{background:${t.fg};color:${t.bg};border:0;padding:6px 10px;font:inherit;margin-top:8px;}
 pre{white-space:pre-wrap;word-break:break-word;font:inherit;margin:0;padding:0;}
 img.photo{display:block;max-width:100%;height:auto;margin:6px 10px;border:0;}
