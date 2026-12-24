@@ -7,8 +7,6 @@
 //                  expandable to the full gdir flag surface
 //   /maps/go       saves places and renders the directions
 //   /maps/places   the saved-place list (add/remove)
-// the area clarifier (settings -> maps) is appended to both places at go
-// time: picking "Main Square" searches "Main Square Berlin".
 // gdir (gdir.telae.net) does the routing and geocoding itself.
 import { writeFileSync, existsSync } from "node:fs";
 import { esc } from "../lib/page.js";
@@ -32,7 +30,7 @@ const saveState = (patch) => settings.set("maps", patch);
 (function ensureSeeds() {
   const m = state();
   if ((m.places || []).length) return;
-  const places = [{ name: m.city || "Berlin" }];
+  const places = [];
   for (const r of m.routes || []) {
     for (const p of [r.from, r.to]) {
       if (p && !places.some((x) => x.name.toLowerCase() === String(p).toLowerCase())) {
@@ -40,7 +38,7 @@ const saveState = (patch) => settings.set("maps", patch);
       }
     }
   }
-  saveState({ places });
+  if (places.length) saveState({ places });
 })();
 
 function ensurePlace(name) {
@@ -54,13 +52,6 @@ function ensurePlace(name) {
 }
 
 // ---- gdir ----
-function withClarifier(place, clar) {
-  place = String(place || "").trim();
-  clar = String(clar || "").trim();
-  if (!clar || place.toLowerCase().includes(clar.toLowerCase())) return place;
-  return `${place} ${clar}`;
-}
-
 function gdirUrl(origin, destination, mode, country, flags = {}) {
   const params = qs({
     country: country || state().country || "de",
@@ -132,8 +123,8 @@ function renderGdir(html) {
   return body;
 }
 
-async function directionsPage(c, from, to, mode, clar, flags) {
-  const url = gdirUrl(withClarifier(from, clar), withClarifier(to, clar), mode, state().country, flags);
+async function directionsPage(c, from, to, mode, flags) {
+  const url = gdirUrl(from, to, mode, state().country, flags);
   let body;
   try {
     body = renderGdir(await fetchText(url, { timeout: 15000 }));
@@ -162,7 +153,7 @@ function homePage(c) {
   for (const r of routes) {
     if (!r.name || !r.from || !r.to) continue;
     const link = `/maps/go?${new URLSearchParams({
-      from: r.from, to: r.to, mode: "transit", clar: "", trains: "1",
+      from: r.from, to: r.to, mode: "transit", trains: "1",
     })}`;
     body += `<a class="row" href="${esc(link)}">
 <b>${esc(r.name)}</b>
@@ -216,15 +207,12 @@ function summaryPage(c, adv) {
   const to = (c.q.get("to") || "").trim();
   if (!from || !to) return c.redirect("/maps");
   const m = state();
-  // the trip's own clarifier: carried by history links, defaulted for
-  // brand-new trips from the global setting
-  const clar = c.q.has("clar") ? (c.q.get("clar") || "").trim() : (m.city || "");
   // default mode is always transit
   const mode = MODES.includes(c.q.get("mode")) ? c.q.get("mode") : "transit";
 
   let body = `
 <div class="body"><b>${esc(from)}</b> -> <b>${esc(to)}</b></div>
-<div class="body small">searched as ${esc(withClarifier(from, clar))} -> ${esc(withClarifier(to, clar))} | country ${esc(m.country || "-")}</div>`;
+<div class="body small">searched as ${esc(from)} -> ${esc(to)} | country ${esc(m.country || "-")}</div>`;
 
   const flagCheck = (f, on) =>
     `<div class="field"><label>${esc(f.replace(/_/g, " "))}</label>
@@ -237,7 +225,6 @@ function summaryPage(c, adv) {
 <input type="hidden" name="from" value="${esc(from)}">
 <input type="hidden" name="to" value="${esc(to)}">
 <div class="field"><label>mode</label>${modeSelect("mode", mode)}</div>
-<div class="field"><label>area clarifier</label><input type="text" name="clar" value="${esc(clar)}"></div>
 ${FLAGS.map((f) => flagCheck(f, flags[f] === "on")).join("")}
 <input type="submit" value="go">
 </form>`;
@@ -247,19 +234,17 @@ ${FLAGS.map((f) => flagCheck(f, flags[f] === "on")).join("")}
 <input type="hidden" name="from" value="${esc(from)}">
 <input type="hidden" name="to" value="${esc(to)}">
 <div class="field"><label>mode</label>${modeSelect("mode", mode)}</div>
-<div class="field"><label>area clarifier</label><input type="text" name="clar" value="${esc(clar)}"></div>
 <input type="submit" value="text">
 </form>
 <form class="ib" method="get" action="/maps/visual">
 <input type="hidden" name="from" value="${esc(from)}">
 <input type="hidden" name="to" value="${esc(to)}">
-<input type="hidden" name="clar" value="${esc(clar)}">
 <input type="submit" value="visual">
 </form>`;
   }
 
-  const swapUrl = `/maps/summary?from=${encodeURIComponent(to)}&to=${encodeURIComponent(from)}&mode=${esc(mode)}&clar=${encodeURIComponent(clar)}`;
-  const advUrl = `/maps/summary?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&mode=${esc(mode)}&clar=${encodeURIComponent(clar)}&adv=${adv ? "0" : "1"}`;
+  const swapUrl = `/maps/summary?from=${encodeURIComponent(to)}&to=${encodeURIComponent(from)}&mode=${esc(mode)}`;
+  const advUrl = `/maps/summary?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&mode=${esc(mode)}&adv=${adv ? "0" : "1"}`;
   // rare actions stay at the bottom, same dim style as the top line
   body += `
 <div class="aline"><a href="/maps/new?from=${encodeURIComponent(from)}">change to</a> | <a href="${esc(advUrl)}">advanced</a></div>`;
@@ -313,12 +298,11 @@ export const routes = [
       const to = (c.q.get("to") || "").trim();
       if (!from || !to) return c.redirect("/maps");
       const m = state();
-      const clar = c.q.has("clar") ? (c.q.get("clar") || "").trim() : (m.city || "");
 
       let body = `<div class="body"><b>${esc(from)}</b> -> <b>${esc(to)}</b></div>`;
       try {
-        const a = await geoapifyGeocode(withClarifier(from, clar), "", m.country || "de");
-        const b = await geoapifyGeocode(withClarifier(to, clar), "", m.country || "de");
+        const a = await geoapifyGeocode(from, m.country || "de");
+        const b = await geoapifyGeocode(to, m.country || "de");
         const buf = await fetchStaticMap({
           style: "osm-bright",
           width: 1000,
@@ -331,7 +315,7 @@ export const routes = [
       } catch (e) {
         body += `<div class="err">${esc(String(e?.message || e))}</div>`;
       }
-      body += `<div class="body"><a href="/maps/summary?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&clar=${encodeURIComponent(clar)}">back to summary</a></div>`;
+      body += `<div class="body"><a href="/maps/summary?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}">back to summary</a></div>`;
       return c.send({ title: "visual", body });
     },
   },
@@ -357,7 +341,6 @@ export const routes = [
       if (!from || !to) return c.redirect("/maps");
       const mode = MODES.includes(c.q.get("mode")) ? c.q.get("mode") : "transit";
       const m = state();
-      const clar = c.q.has("clar") ? (c.q.get("clar") || "").trim() : (m.city || "");
       const trains = c.q.get("trains") === "1";
       const adv = c.q.get("adv") === "1";
       const flags = adv
@@ -367,7 +350,7 @@ export const routes = [
           : {};
       ensurePlace(from);
       ensurePlace(to);
-      return directionsPage(c, from, to, mode, clar, flags);
+      return directionsPage(c, from, to, mode, flags);
     },
   },
 
@@ -380,11 +363,10 @@ export const routes = [
       const to = ((await c.f("to")) || "").trim();
       if (!from || !to) return c.redirect("/maps");
       const mode = MODES.includes(await c.f("mode")) ? await c.f("mode") : "transit";
-      const clar = String((await c.f("clar")) || "").trim();
       const flags = {};
       for (const f of FLAGS) flags[f] = (await c.f(f)) === "on" ? "on" : "no";
       saveState({ flags, last_mode: mode });
-      const params = new URLSearchParams({ from, to, mode, clar, adv: "1" });
+      const params = new URLSearchParams({ from, to, mode, adv: "1" });
       return c.redirect(`/maps/go?${params.toString()}`);
     },
   },
@@ -416,17 +398,17 @@ export const routes = [
 // and serves the saved image from /data/maps_last.jpg
 const STATIC_KEY = () => process.env.GEOAPIFY_API_KEY || "";
 
-async function geoapifyGeocode(place, city, country = "de") {
+async function geoapifyGeocode(place, country = "de") {
   const key = STATIC_KEY();
   if (!key) throw new Error("GEOAPIFY_API_KEY missing");
   let url =
     "https://api.geoapify.com/v1/geocode/search?" +
-    qs({ name: place.trim(), city: city.trim(), country, format: "json", limit: 1, apiKey: key });
+    qs({ name: place.trim(), country, format: "json", limit: 1, apiKey: key });
   let data = await (await fetch(url, { signal: AbortSignal.timeout(10000) })).json();
   if (data.results?.length) return { lon: data.results[0].lon, lat: data.results[0].lat };
   url =
     "https://api.geoapify.com/v1/geocode/search?" +
-    qs({ text: `${place} ${city}`.trim(), filter: `countrycode:${country}`, limit: 5, format: "json", apiKey: key });
+    qs({ text: place.trim(), filter: `countrycode:${country}`, limit: 5, format: "json", apiKey: key });
   data = await (await fetch(url, { signal: AbortSignal.timeout(10000) })).json();
   const match = (data.results || [])[0];
   if (!match) throw new Error(`could not find '${place}'`);

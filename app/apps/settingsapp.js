@@ -35,7 +35,7 @@ export const routes = [
         ["weather", "location, units and timezone for the forecast"],
         ["news", "which topics and nation show up in news"],
         ["games", "which games show up on the games screen"],
-        ["maps", "area defaults and saved train routes"],
+        ["maps", "country and saved train routes"],
         ["mistral", "api key, model and system prompt for the ai chat"],
         ["boards", "subreddits and default sort for boards"],
         ["mail", "messages per account and cache time"],
@@ -164,7 +164,7 @@ ${rows}
     },
   },
   {
-    // one home for everything maps: area clarifier, country, and the
+    // one home for everything maps: country, and the
     // named-route editor (ported from the old transit section)
     method: ["GET", "POST"],
     pattern: "/settings/maps",
@@ -189,15 +189,13 @@ ${rows}
           settings.set("maps", { routes: [...(m.routes || []), { name, from, to }] });
           return c.redirect("/settings/maps");
         }
-        const clarifier = ((await c.f("clarifier")) || "").trim();
         const country = ((await c.f("country")) || "").trim().slice(0, 2);
-        settings.set("maps", { city: clarifier, country: country || m.country });
+        settings.set("maps", { country: country || m.country });
         return c.redirect("/settings/maps");
       }
 
       let body = `
 <form method="post" action="/settings/maps">
-${field("area clarifier", text("clarifier", m.city || ""))}
 ${field("country (2 letters)", text("country", m.country || "de"))}
 <input type="submit" value="save">
 </form>

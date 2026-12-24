@@ -45,10 +45,6 @@ const DEFAULTS = {
     },
   },
   maps: {
-    // "city" is the area clarifier: the default prefill for new trips, each
-    // trip carries its own. appended at go time: "Main Square" becomes
-    // "Main Square Berlin".
-    city: "Berlin",
     country: "de",
     // named routes, one-tap gdir launches. example only, edit in settings
     routes: [
