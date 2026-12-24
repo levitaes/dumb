@@ -73,7 +73,7 @@ const DEFAULTS = {
   },
   ui: {
     bg: "#000000", fg: "#e8e8e8", dim: "#6b6b6b", accent: "#af5f00", line: "#1c1c1c",
-    font_size: 14, layout: "list", cell_height: 76,
+    font_size: 14, row_height: 36,
   },
 };
 

@@ -16,34 +16,16 @@ export function redirect(to) {
   });
 }
 
-// the home screen: a plain list by default; a label grid is one
-// config flip away (settings -> ui -> grid home)
-export function homeScreen(c, apps) {
-  const ui = settings.get("ui");
-
-  if (ui.layout === "grid") {
-    const t = ui;
-    const cellH = Number(ui.cell_height) || 76;
-    const css = `
-.drawer{width:100%;overflow:hidden;padding:4px 0;}
-.appcell{float:left;width:33%;height:${cellH}px;text-align:center;padding:6px 0;}
-.appcell a{display:block;color:${t.fg};}
-.label{display:block;font-size:0.71em;line-height:1.1;word-wrap:break-word;}
-.clear{clear:both;}`;
-    const cells = apps
-      .map((a) => `<div class="appcell"><a href="${esc(a.url)}"><span class="label">${esc(a.name)}</span></a></div>`)
-      .join("");
-    return { body: `<div class="drawer">${cells}<div class="clear"></div></div>`, css };
-  }
-
-  const body = apps
+// the home screen: a plain list of apps
+export function homeScreen(apps) {
+  return apps
     .map((a) => `<a class="row" href="${esc(a.url)}"><b>${esc(a.name)}</b></a>`)
     .join("");
-  return { body, css: "" };
 }
 
 export function page(c, { title, body, nav = [], css = "", noTop = false, actions = [] }) {
   const t = settings.get("ui");
+  const rowHeight = Number(t.row_height) || 36;
   // OM4 renders unknown font stacks with broken metrics; feature phones map
   // Arial to their one clean system font. PC browsers keep the terminal look.
   const ua = String(c?.req?.headers?.get("user-agent") || "").toLowerCase();
@@ -70,7 +52,7 @@ a{color:${t.fg};text-decoration:none;}
 .title{color:${t.dim};font-size:0.86em;margin-left:10px;}
 .main{padding:4px 0 12px;}
 .small{color:${t.dim};font-size:0.79em;}
-.row{display:block;padding:7px 10px;border-bottom:1px solid ${t.line};}
+.row{display:block;box-sizing:border-box;min-height:${rowHeight}px;padding:7px 10px;border-bottom:1px solid ${t.line};}
 .row .small{display:block;margin-top:2px;}
 .row b{color:${t.fg};}
 .err{color:#d9534f;padding:6px 10px;}

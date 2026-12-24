@@ -41,7 +41,7 @@ export const routes = [
         ["mail", "messages per account and cache time"],
         ["calendar", "how long calendar events stay cached"],
         ["apps", "show or hide apps and change their order"],
-        ["ui", "colors, font size and home screen layout"],
+        ["ui", "colors, font size and row height"],
         ["about", "what this site is and who made it"],
       ];
       let body = "";
@@ -354,16 +354,11 @@ ${field("order (one per line)", `<textarea name="order" rows="9">${esc(order.joi
       if (c.method === "POST") {
         await saveFrom(c, "ui", {
           bg: "str", fg: "str", dim: "str", accent: "str", line: "str",
-          font_size: "num", cell_height: "num",
-        });
-        settings.set("ui", {
-          layout: (await c.f("grid")) === "1" ? "grid" : "list",
+          font_size: "num", row_height: "num",
         });
         return c.redirect("/settings/ui");
       }
       const ui = settings.get("ui");
-      const chk = (name, on) =>
-        `<input type="checkbox" name="${esc(name)}" value="1"${on ? " checked" : ""}>`;
       const body = `
 <form method="post" action="/settings/ui">
 ${field("background", text("bg", ui.bg))}
@@ -372,8 +367,7 @@ ${field("dim text", text("dim", ui.dim))}
 ${field("accent", text("accent", ui.accent))}
 ${field("lines", text("line", ui.line))}
 ${field("font size", text("font_size", ui.font_size, "number"))}
-${field("grid home", chk("grid", ui.layout === "grid"))}
-${field("grid: cell height", text("cell_height", ui.cell_height, "number"))}
+${field("row height", text("row_height", ui.row_height, "number"))}
 <input type="submit" value="save">
 </form>`;
       return c.send({ title: "ui", body, nav: NAV });

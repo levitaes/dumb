@@ -168,8 +168,8 @@ function homePage(c) {
     desc: a.mod.meta?.desc || "",
     url: a.mod.path || "/",
   }));
-  const { body, css } = homeScreen(c, apps);
-  return page(c, { title: "apps", body, css, noTop: true });
+  const body = homeScreen(apps);
+  return page(c, { title: "apps", body, noTop: true });
 }
 
 // ---- dispatch ----
