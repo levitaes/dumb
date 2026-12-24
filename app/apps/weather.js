@@ -159,7 +159,7 @@ function render(c, w) {
     title: cur.location || "weather",
     body,
     actions: [["refresh", "/weather/refresh"]],
-    css: ".temp{font-size:26px;font-weight:bold;}" +
+    css: ".temp{font-size:1.86em;font-weight:bold;}" +
       `.desc{color:${ui.dim};margin-left:8px;}` +
       ".row{display:flex;justify-content:space-between;}" +
       `.row .v{color:${ui.fg};}`,
