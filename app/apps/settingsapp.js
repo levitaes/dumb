@@ -32,12 +32,21 @@ export const routes = [
     pattern: "/settings",
     fn: (c) => {
       const sections = [
-        ["weather"], ["news"], ["games"], ["maps"], ["mistral"], ["boards"],
-        ["mail"], ["calendar"], ["apps"], ["ui"], ["about"],
+        ["weather", "location, units and timezone for the forecast"],
+        ["news", "which topics and nation show up in news"],
+        ["games", "which games show up on the games screen"],
+        ["maps", "area defaults and saved train routes"],
+        ["mistral", "api key, model and system prompt for the ai chat"],
+        ["boards", "subreddits and default sort for boards"],
+        ["mail", "messages per account and cache time"],
+        ["calendar", "how long calendar events stay cached"],
+        ["apps", "show or hide apps and change their order"],
+        ["ui", "colors, font size and home screen layout"],
+        ["about", "what this site is and who made it"],
       ];
       let body = "";
-      for (const [name] of sections) {
-        body += `<a class="row" href="/settings/${name}"><b>${esc(name)}</b></a>`;
+      for (const [name, desc] of sections) {
+        body += `<a class="row" href="/settings/${name}"><b>${esc(name)}</b><span class="small">${esc(desc)}</span></a>`;
       }
       return c.send({
         title: "settings",
