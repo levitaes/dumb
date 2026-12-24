@@ -13,13 +13,14 @@
 import { writeFileSync, existsSync } from "node:fs";
 import { esc } from "../lib/page.js";
 import { settings } from "../lib/settings.js";
-import { qs, fmtDate, fetchBuf } from "../lib/web.js";
+import { qs, fmtDate, fetchBuf, fetchText } from "../lib/web.js";
 
 export const path = "/maps";
 export const meta = { desc: "directions" };
 
 const MODES = ["transit", "driving", "bicycling", "walking"];
 const FLAGS = ["rail", "train", "tram", "subway", "bus", "walking_substeps", "multiple_routes"];
+const TRAIN_FLAGS = ["train", "bus", "tram", "rail", "subway", "multiple_routes"];
 const IMAGE_FILE = "/data/maps_last.jpg";
 
 // ---- state (lives in the "maps" settings section) ----
@@ -83,6 +84,81 @@ function gdirUrl(origin, destination, mode, country, flags = {}) {
   return "https://gdir.telae.net/gdir/?" + params.toString();
 }
 
+// ---- gdir parsing ----
+const NAMED_ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0" };
+const decodeEnt = (s) =>
+  String(s || "").replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => {
+    if (e[0] === "#") {
+      const code = e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      try { return Number.isFinite(code) ? String.fromCodePoint(code) : m; } catch { return m; }
+    }
+    return NAMED_ENT[e.toLowerCase()] ?? m;
+  });
+
+const gdirText = (s) =>
+  decodeEnt(String(s || "").replace(/<br\s*\/?>/gi, " ").replace(/<[^>]*>/g, ""))
+    .replace(/\s+/g, " ").trim();
+
+function parseGdir(html) {
+  const routes = [];
+  const re = /<h2[^>]*>([\s\S]*?)<\/h2>\s*<ul[^>]*>([\s\S]*?)<\/ul>/gi;
+  let m;
+  while ((m = re.exec(html))) {
+    const steps = [];
+    const liRe = /<li[^>]*>([\s\S]*?)<\/li>/gi;
+    let li;
+    while ((li = liRe.exec(m[2]))) {
+      const raw = li[1].trim();
+      const sm = raw.match(/^<strong[^>]*>([\s\S]*?)<\/strong>\s*([\s\S]*)$/i);
+      steps.push(sm
+        ? { head: gdirText(sm[1]), text: gdirText(sm[2]) }
+        : { head: "", text: gdirText(raw) });
+    }
+    routes.push({ title: gdirText(m[1]), steps });
+  }
+  let notices = "";
+  const nm = html.match(/<h1[^>]*>\s*Transport and Copyright Notices\s*<\/h1>\s*<p[^>]*>([\s\S]*?)<\/p>/i);
+  if (nm) {
+    notices = decodeEnt(nm[1].replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]*>/g, ""))
+      .split("\n").map((s) => s.trim()).filter(Boolean).join("\n");
+  }
+  let message = "";
+  if (!routes.length) {
+    const bm = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+    message = gdirText(bm ? bm[1] : html) || "no directions found";
+  }
+  return { routes, notices, message };
+}
+
+function renderGdir(html) {
+  const { routes, notices, message } = parseGdir(html);
+  if (!routes.length) return `<div class="body">${esc(message)}</div>`;
+  let body = "";
+  for (const r of routes) {
+    body += `<div class="body"><b>${esc(r.title)}</b></div>`;
+    for (const s of r.steps) {
+      body += `<div class="row">${s.head ? `<b>${esc(s.head)}</b> ` : ""}${esc(s.text)}</div>`;
+    }
+  }
+  if (notices) body += `<div class="body small">${esc(notices).replace(/\n/g, "<br>")}</div>`;
+  return body;
+}
+
+async function directionsPage(c, from, to, mode, clar, flags) {
+  const url = gdirUrl(withClarifier(from, clar), withClarifier(to, clar), mode, state().country, flags);
+  let body;
+  try {
+    body = renderGdir(await fetchText(url, { timeout: 15000 }));
+  } catch (e) {
+    body = `<div class="err">${esc(String(e?.message || e))}</div>`;
+  }
+  return c.send({
+    title: "directions",
+    body,
+    actions: [["gdir", url]],
+  });
+}
+
 // ---- pages ----
 const modeSelect = (name, current) =>
   `<select name="${esc(name)}">${MODES.map((m) => `<option value="${m}"${m === current ? " selected" : ""}>${m}</option>`).join("")}</select>`;
@@ -119,16 +195,10 @@ function trainsPage(c) {
   }
   for (const r of routes) {
     if (!r.name || !r.from || !r.to) continue;
-    const params = qs({
-      country: state().country || "de",
-      origin: r.from,
-      destination: r.to,
-      mode_of_travel: "transit",
-    });
-    for (const f of ["train", "bus", "tram", "rail", "subway", "multiple_routes"]) {
-      params.set(f, "on");
-    }
-    body += `<a class="row" href="https://gdir.telae.net/gdir/?${esc(params.toString())}">
+    const link = `/maps/go?${new URLSearchParams({
+      from: r.from, to: r.to, mode: "transit", clar: "", trains: "1",
+    })}`;
+    body += `<a class="row" href="${esc(link)}">
 <b>${esc(r.name)}</b>
 <span class="small">${esc(r.from)} -> ${esc(r.to)}</span></a>`;
   }
@@ -305,27 +375,34 @@ export const routes = [
   },
 
   {
-    // records the trip (and both places) and hands off to gdir
+    // records the trip and renders the text directions on our own page
     method: "GET",
     pattern: "/maps/go",
-    fn: (c) => {
+    fn: async (c) => {
       const from = (c.q.get("from") || "").trim();
       const to = (c.q.get("to") || "").trim();
       if (!from || !to) return c.redirect("/maps");
       const mode = MODES.includes(c.q.get("mode")) ? c.q.get("mode") : "transit";
       const m = state();
       const clar = c.q.has("clar") ? (c.q.get("clar") || "").trim() : (m.city || "");
-      ensurePlace(from);
-      ensurePlace(to);
-      recordTrip(from, to, mode, clar);
-      return c.redirect(
-        gdirUrl(withClarifier(from, clar), withClarifier(to, clar), mode, m.country)
-      );
+      const trains = c.q.get("trains") === "1";
+      const adv = c.q.get("adv") === "1";
+      const flags = adv
+        ? (m.flags || {})
+        : trains
+          ? Object.fromEntries(TRAIN_FLAGS.map((f) => [f, "on"]))
+          : {};
+      if (!trains) {
+        ensurePlace(from);
+        ensurePlace(to);
+        recordTrip(from, to, mode, clar);
+      }
+      return directionsPage(c, from, to, mode, clar, flags);
     },
   },
 
   {
-    // advanced go: same as /maps/go plus the remembered gdir flags
+    // advanced go: save the remembered gdir flags, then reuse the go page
     method: "POST",
     pattern: "/maps/advgo",
     fn: async (c) => {
@@ -336,14 +413,9 @@ export const routes = [
       const clar = String((await c.f("clar")) || "").trim();
       const flags = {};
       for (const f of FLAGS) flags[f] = (await c.f(f)) === "on" ? "on" : "no";
-      const m = state();
-      ensurePlace(from);
-      ensurePlace(to);
       saveState({ flags, last_mode: mode });
-      recordTrip(from, to, mode, clar);
-      return c.redirect(
-        gdirUrl(withClarifier(from, clar), withClarifier(to, clar), mode, m.country, flags)
-      );
+      const params = new URLSearchParams({ from, to, mode, clar, adv: "1" });
+      return c.redirect(`/maps/go?${params.toString()}`);
     },
   },
 
