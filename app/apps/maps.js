@@ -1,11 +1,11 @@
 // maps.js — directions for two places, tuned for a keypad.
 // every place is either picked from the saved list or typed once — and
 // once typed, it is saved and never typed again.
-//   /maps          home: travel history (tap = summary) + new trip + places
+//   /maps          home: named train routes + new trip + places
 //   /maps/new      pick two places: type a new one on top, list below
-//   /maps/summary  from -> to, mode dropdown, go, swap/change/forget,
+//   /maps/summary  from -> to, mode dropdown, go, swap/change,
 //                  expandable to the full gdir flag surface
-//   /maps/go       records the trip and redirects to gdir
+//   /maps/go       saves places and renders the directions
 //   /maps/places   the saved-place list (add/remove)
 // the area clarifier (settings -> maps) is appended to both places at go
 // time: picking "Main Square" searches "Main Square Berlin".
@@ -13,7 +13,7 @@
 import { writeFileSync, existsSync } from "node:fs";
 import { esc } from "../lib/page.js";
 import { settings } from "../lib/settings.js";
-import { qs, fmtDate, fetchBuf, fetchText } from "../lib/web.js";
+import { qs, fetchBuf, fetchText } from "../lib/web.js";
 
 export const path = "/maps";
 export const meta = { desc: "directions" };
@@ -51,18 +51,6 @@ function ensurePlace(name) {
     places.push({ name: clean });
     saveState({ places });
   }
-}
-
-// every run refreshes the trip (recency bump); a 20-trip cap lets junk
-// fall off the end by itself. each trip carries its own area clarifier.
-function recordTrip(from, to, mode, clar) {
-  const m = state();
-  const prev = (m.trips || []).find((t) => t.from === from && t.to === to && t.mode === mode);
-  const trips = [
-    { from, to, mode, clar, ts: Date.now(), uses: (prev?.uses || 0) + 1 },
-    ...(m.trips || []).filter((t) => t !== prev),
-  ].slice(0, 20);
-  saveState({ trips, last_mode: mode });
 }
 
 // ---- gdir ----
@@ -164,35 +152,13 @@ const modeSelect = (name, current) =>
   `<select name="${esc(name)}">${MODES.map((m) => `<option value="${m}"${m === current ? " selected" : ""}>${m}</option>`).join("")}</select>`;
 
 function homePage(c) {
-  const m = state();
-  let body = ``;
-  const trips = m.trips || [];
-  if (!trips.length) body += `<div class="body small">no trips yet</div>`;
-  for (const t of trips) {
-    const clar = t.clar || m.city || "";
-    body += `<a class="row" href="/maps/summary?from=${encodeURIComponent(t.from)}&to=${encodeURIComponent(t.to)}&mode=${esc(t.mode)}&clar=${encodeURIComponent(clar)}">
-<b>${esc(t.from)} -> ${esc(t.to)}</b>
-<span class="small">${esc(t.mode)} | ${esc(fmtDate(t.ts, "Europe/Berlin"))}${t.uses > 1 ? " | " + t.uses + "x" : ""}</span></a>`;
-  }
-  return c.send({
-    title: "maps",
-    body,
-    actions: [
-      ["trains", "/maps/trains"],
-      ["new trip", "/maps/new"],
-      ["places", "/maps/places"],
-    ],
-  });
-}
-
-// the named train routes, ported from the old transit app: one tap goes
-// straight to gdir with the exact parameter set transit always used
-function trainsPage(c) {
   const routes = state().routes || [];
   let body = "";
   if (!routes.length) {
     body += `<div class="body small">no trains - add some under settings > maps</div>`;
   }
+  // the named train routes, one tap opens its directions with the
+  // exact parameter set transit always used
   for (const r of routes) {
     if (!r.name || !r.from || !r.to) continue;
     const link = `/maps/go?${new URLSearchParams({
@@ -202,7 +168,14 @@ function trainsPage(c) {
 <b>${esc(r.name)}</b>
 <span class="small">${esc(r.from)} -> ${esc(r.to)}</span></a>`;
   }
-  return c.send({ title: "trains", body });
+  return c.send({
+    title: "maps",
+    body,
+    actions: [
+      ["new trip", "/maps/new"],
+      ["places", "/maps/places"],
+    ],
+  });
 }
 
 // one step of the two-place picker: type a new place on top, the saved
@@ -246,7 +219,7 @@ function summaryPage(c, adv) {
   // the trip's own clarifier: carried by history links, defaulted for
   // brand-new trips from the global setting
   const clar = c.q.has("clar") ? (c.q.get("clar") || "").trim() : (m.city || "");
-  // default mode is always transit unless a history row says otherwise
+  // default mode is always transit
   const mode = MODES.includes(c.q.get("mode")) ? c.q.get("mode") : "transit";
 
   let body = `
@@ -289,7 +262,7 @@ ${FLAGS.map((f) => flagCheck(f, flags[f] === "on")).join("")}
   const advUrl = `/maps/summary?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&mode=${esc(mode)}&clar=${encodeURIComponent(clar)}&adv=${adv ? "0" : "1"}`;
   // rare actions stay at the bottom, same dim style as the top line
   body += `
-<div class="aline"><a href="/maps/new?from=${encodeURIComponent(from)}">change to</a> | <a href="/maps/forget?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}">forget</a> | <a href="${esc(advUrl)}">advanced</a></div>`;
+<div class="aline"><a href="/maps/new?from=${encodeURIComponent(from)}">change to</a> | <a href="${esc(advUrl)}">advanced</a></div>`;
   return c.send({
     title: "trip",
     body,
@@ -320,8 +293,8 @@ function placesPage(c) {
 export const routes = [
   { method: "GET", pattern: "/maps", fn: (c) => homePage(c) },
 
-  { method: "GET", pattern: "/maps/trains", fn: (c) => trainsPage(c) },
-  { method: "GET", pattern: "/maps/transit", fn: (c) => trainsPage(c) },
+  { method: "GET", pattern: "/maps/trains", fn: (c) => c.redirect("/maps") },
+  { method: "GET", pattern: "/maps/transit", fn: (c) => c.redirect("/maps") },
 
   { method: "GET", pattern: "/maps/new", fn: (c) => pickerPage(c) },
 
@@ -375,7 +348,7 @@ export const routes = [
   },
 
   {
-    // records the trip and renders the text directions on our own page
+    // saves the places and renders the text directions on our own page
     method: "GET",
     pattern: "/maps/go",
     fn: async (c) => {
@@ -392,11 +365,8 @@ export const routes = [
         : trains
           ? Object.fromEntries(TRAIN_FLAGS.map((f) => [f, "on"]))
           : {};
-      if (!trains) {
-        ensurePlace(from);
-        ensurePlace(to);
-        recordTrip(from, to, mode, clar);
-      }
+      ensurePlace(from);
+      ensurePlace(to);
       return directionsPage(c, from, to, mode, clar, flags);
     },
   },
@@ -416,21 +386,6 @@ export const routes = [
       saveState({ flags, last_mode: mode });
       const params = new URLSearchParams({ from, to, mode, clar, adv: "1" });
       return c.redirect(`/maps/go?${params.toString()}`);
-    },
-  },
-
-  {
-    method: "GET",
-    pattern: "/maps/forget",
-    fn: (c) => {
-      const from = (c.q.get("from") || "").trim();
-      const to = (c.q.get("to") || "").trim();
-      if (from && to) {
-        saveState({
-          trips: (state().trips || []).filter((t) => !(t.from === from && t.to === to)),
-        });
-      }
-      return c.redirect("/maps");
     },
   },
 

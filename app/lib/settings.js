@@ -61,7 +61,6 @@ const DEFAULTS = {
       walking_substeps: "no", multiple_routes: "no",
     },
     places: [],   // saved places, grows automatically
-    trips: [],    // travel history: {from, to, mode, clar, ts, uses}
   },
   games: {
     // which games show on /games, ticked in settings > games

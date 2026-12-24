@@ -18,7 +18,7 @@ All credit to https://github.com/codefl0w/MiniOS for the inspiration.
 |-----|--------------|
 | weather | Open-Meteo, current values plus hourly, cached to disk |
 | notes | reads and writes the sqlite file of my main dashboard project, so notes taken on the phone show up on the pc and back. without that file the app turns itself off |
-| maps | saved places, trip history, named train routes, turn by turn text via gdir.telae.net, static maps via geoapify |
+| maps | saved places, named train routes, turn by turn text via gdir.telae.net, static maps via geoapify |
 | mail | plain imap, read only, as many accounts as you put in the .env |
 | calendar | google calendar through a refresh token, read only |
 | news | three topics from google news rss, articles open in the reading mode |
