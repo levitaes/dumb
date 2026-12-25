@@ -336,6 +336,7 @@ ${field("cache ttl (seconds)", text("cache_ttl", cal.cache_ttl, "number"))}
         })
         .join("");
       const body = `
+<div class="body small">tap an app to move it up</div>
 <form method="post" action="/settings/apps">
 <input type="hidden" name="appform" value="1">
 ${rows || '<div class="body small">no apps</div>'}
