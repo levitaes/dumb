@@ -144,6 +144,33 @@ const noteForm = (n = {}) => `
 <input type="submit" value="save">
 </form>`;
 
+// super minimal markdown: only lines starting with "- " render as a bullet
+// list in the view; everything else stays escaped plain text. The edit form
+// continues to show the raw text in its textarea.
+function renderBody(text) {
+  const lines = String(text || "").split(/\r?\n/);
+  let out = "";
+  let inList = false;
+  for (const line of lines) {
+    const m = line.match(/^- (.*)$/);
+    if (m) {
+      if (!inList) {
+        out += "<ul>";
+        inList = true;
+      }
+      out += `<li>${esc(m[1])}</li>`;
+    } else {
+      if (inList) {
+        out += "</ul>";
+        inList = false;
+      }
+      out += `<div>${esc(line) || "<br>"}</div>`;
+    }
+  }
+  if (inList) out += "</ul>";
+  return out;
+}
+
 export const routes = [
   {
     method: "GET",
@@ -222,7 +249,7 @@ export const routes = [
       let body = `
 <div class="body small">${esc(fmtDate(n.updated_at, "Europe/Berlin"))} | ${esc(n.tags || UNTAGGED)}</div>
 <div class="body"><b>${esc(n.title)}</b></div>
-<div class="body"><pre>${esc(n.body || "")}</pre></div>`;
+<div class="body nbody">${renderBody(n.body)}</div>`;
       for (const im of images) {
         body += `<div class="fimg"><img class="photo" src="/notes/img/${im.id}" alt="">
 <form method="post" action="/notes/${n.id}/imgdel/${im.id}"><input type="submit" value="remove image"></form></div>`;
@@ -238,7 +265,7 @@ export const routes = [
           ["image", `/notes/${n.id}/img`],
           ["delete", `/notes/${n.id}/delete`],
         ],
-        css: ".fimg{margin:6px 10px;}",
+        css: ".fimg{margin:6px 10px;}.nbody div,.nbody li{white-space:pre-wrap;}.nbody ul{margin:0;padding-left:1.4em;}",
       });
     },
   },
