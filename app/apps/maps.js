@@ -251,15 +251,11 @@ ${FLAGS.map((f) => flagCheck(f, flags[f] === "on")).join("")}
   const advUrl = `/maps/summary?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&mode=${esc(mode)}&adv=${adv ? "0" : "1"}`;
   // rare actions stay at the bottom, same dim style as the top line
   body += `
-<div class="aline"><a href="/maps/new?from=${encodeURIComponent(from)}">change to</a> | <a href="${esc(advUrl)}">advanced</a></div>`;
+<div class="aline"><a href="${esc(swapUrl)}">swap</a> | <a href="/maps/new?from=${encodeURIComponent(from)}">change to</a> | <a href="/maps/new?to=${encodeURIComponent(to)}">change from</a> | <a href="${esc(advUrl)}">advanced</a></div>`;
   return c.send({
     title: "trip",
     body,
-    actions: [
-      ["swap", swapUrl],
-      ["change from", `/maps/new?to=${encodeURIComponent(to)}`],
-      ["maps", "/maps"],
-    ],
+    actions: [["maps", "/maps"]],
     // text and visual buttons sit next to each other, tightly
     css: ".ib{display:inline-block;padding:2px;vertical-align:bottom;}",
   });
