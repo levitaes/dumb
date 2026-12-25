@@ -246,22 +246,50 @@ ${field("system prompt", `<textarea name="system" rows="8">${esc(m.system || "")
     method: ["GET", "POST"],
     pattern: "/settings/boards",
     fn: async (c) => {
-      if (c.method === "POST") {
-        const subs = (await c.f("subreddits"))
-          .split(/\r?\n/)
-          .map((s) => s.trim().replace(/^[\/r]+/, ""))
-          .filter(Boolean);
-        settings.set("boards", {
-          subreddits: subs,
-          default_sort: (await c.f("default_sort")) || "hot",
-        });
-        return c.redirect("/settings/boards");
-      }
       const b = settings.get("boards");
+      let subsRaw = (b.subreddits || []).join("\n");
+      let defaultSort = b.default_sort || "hot";
+      let instance = b.instance || "";
+      let err = "";
+
+      if (c.method === "POST") {
+        subsRaw = await c.f("subreddits");
+        const sortRaw = await c.f("default_sort");
+        defaultSort = ["hot", "new", "top"].includes(sortRaw) ? sortRaw : "hot";
+        const fd = await c.form();
+        const rawInstance = fd.has("instance")
+          ? String(fd.get("instance") || "").trim()
+          : instance;
+        if (!rawInstance) {
+          instance = "";
+        } else {
+          try {
+            const u = new URL(rawInstance);
+            if (!/^https?:$/.test(u.protocol)) throw new Error("bad protocol");
+            u.search = "";
+            u.hash = "";
+            instance = u.toString().replace(/\/+$/, "");
+          } catch {
+            err = "invalid instance url";
+            instance = rawInstance;
+          }
+        }
+        if (!err) {
+          const subs = subsRaw
+            .split(/\r?\n/)
+            .map((s) => s.trim().replace(/^[\/r]+/, ""))
+            .filter(Boolean);
+          settings.set("boards", { subreddits: subs, default_sort: defaultSort, instance });
+          return c.redirect("/settings/boards");
+        }
+      }
+
       const body = `
+${err ? `<div class="err">${esc(err)}</div>` : ""}
 <form method="post" action="/settings/boards">
-${field("subreddits (one per line)", `<textarea name="subreddits" rows="8">${esc((b.subreddits || []).join("\n"))}</textarea>`)}
-${field("default sort", select("default_sort", ["hot", "new", "top"], b.default_sort))}
+${field("subreddits (one per line)", `<textarea name="subreddits" rows="8">${esc(subsRaw)}</textarea>`)}
+${field("default sort", select("default_sort", ["hot", "new", "top"], defaultSort))}
+${field("redlib instance (blank = default)", text("instance", instance))}
 <input type="submit" value="save">
 </form>`;
       return c.send({ title: "boards", body, actions: ACTIONS });

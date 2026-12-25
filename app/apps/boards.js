@@ -12,12 +12,32 @@ export const meta = { desc: "subreddit reader" };
 const SORTS = ["hot", "new", "top"];
 const TTL = Number(process.env.BOARDS_CACHE_TTL || 60);
 const FEED_CACHE_MAX = 8;
-const REDLIB = (process.env.BOARDS_REDLIB_URL || "https://redlib.hbubli.cc").replace(/\/+$/, "");
-const REDLIB_HOST = (() => {
-  try { return new URL(REDLIB).hostname.toLowerCase(); } catch { return ""; }
-})();
+const DEFAULT_REDLIB = "https://redlib.hbubli.cc";
 
 const feeds = new Map(); // "sub:sort" -> { ts, sub, sort, entries, error }
+let activeInstance = "";
+
+function instance() {
+  const configured = String(settings.get("boards").instance ?? "").trim();
+  const env = String(process.env.BOARDS_REDLIB_URL || "").trim();
+  let base = configured || env || DEFAULT_REDLIB;
+  try {
+    const u = new URL(base);
+    if (!/^https?:$/.test(u.protocol)) base = DEFAULT_REDLIB;
+  } catch {
+    base = DEFAULT_REDLIB;
+  }
+  base = base.replace(/\/+$/, "");
+  if (base !== activeInstance) {
+    activeInstance = base;
+    feeds.clear();
+  }
+  return base;
+}
+
+function hostOf(base) {
+  try { return new URL(base).hostname.toLowerCase(); } catch { return ""; }
+}
 
 const subs = () => (settings.get("boards").subreddits || []).map(String).filter(Boolean);
 const lookup = () => new Map(subs().map((s) => [s.toLowerCase(), s]));
@@ -28,6 +48,7 @@ const defaultSort = () => {
 
 async function getFeed(sub, sort = defaultSort(), force = false) {
   sort = SORTS.includes(sort) ? sort : defaultSort();
+  const base = instance();
   const key = `${sub.toLowerCase()}:${sort}`;
   const cached = feeds.get(key);
   if (cached && !force && Date.now() - cached.ts < TTL) return cached;
@@ -36,11 +57,11 @@ async function getFeed(sub, sort = defaultSort(), force = false) {
   try {
     // reddit rate-limits its own rss feeds hard, so read via a redlib
     // instance; anything that is not its rss feed is an error
-    const xml = await fetchText(`${REDLIB}/r/${encodeURIComponent(sub)}/${sort}/.rss`, {
+    const xml = await fetchText(`${base}/r/${encodeURIComponent(sub)}/${sort}/.rss`, {
       ua: "dumb/0.1 personal feature-phone RSS reader", timeout: 15000,
     });
     if (!/<rss[\s>]/i.test(xml)) throw new Error("could not load feed (instance returned no rss)");
-    data.entries = parseRedditRss(xml, REDLIB);
+    data.entries = parseRedditRss(xml, base);
   } catch (e) {
     data.error = String(e?.message || e);
     if (cached) { cached.error = data.error; return cached; }
@@ -53,6 +74,7 @@ async function getFeed(sub, sort = defaultSort(), force = false) {
 // find a post across cached sorts first, then fetch missing sorts and
 // force-refresh hot as a fallback
 async function findPost(sub, postId) {
+  instance(); // clear cached feeds when the instance changes
   for (const sort of SORTS) {
     const cached = feeds.get(`${sub.toLowerCase()}:${sort}`);
     const item = cached?.entries.find((e) => e.id === postId);
@@ -95,7 +117,7 @@ function imgFile(url) {
   try {
     const u = new URL(url);
     const host = u.hostname.toLowerCase();
-    if (host === REDLIB_HOST && u.pathname.startsWith("/img/")) return u.pathname.slice(5);
+    if (host === hostOf(instance()) && u.pathname.startsWith("/img/")) return u.pathname.slice(5);
     if (host === "i.redd.it" && /^\/[^/]+$/.test(u.pathname)) return u.pathname.slice(1);
   } catch {}
   return "";
@@ -109,8 +131,9 @@ function proxyImg(url, size) {
 }
 
 async function fetchImage(file) {
+  const base = instance();
   let lastErr;
-  for (const url of [`${REDLIB}/img/${encodeURIComponent(file)}`, `https://i.redd.it/${encodeURIComponent(file)}`]) {
+  for (const url of [`${base}/img/${encodeURIComponent(file)}`, `https://i.redd.it/${encodeURIComponent(file)}`]) {
     try { return await fetchBuf(url, { timeout: 12000 }); } catch (e) { lastErr = e; }
   }
   throw lastErr;

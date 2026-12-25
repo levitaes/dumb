@@ -14,6 +14,7 @@ const DEFAULTS = {
     temperature_unit: "celsius",
   },
   boards: {
+    instance: "https://redlib.hbubli.cc",
     subreddits: ["dumbphones", "selfhosted"],
     default_sort: "hot",
   },
