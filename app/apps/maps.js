@@ -191,8 +191,9 @@ ${to ? `<input type="hidden" name="to" value="${esc(to)}">` : ""}
 <div class="body small">known places</div>`;
 
   let places = [...(m.places || [])].reverse();
-  if (step === "to") {
-    const cur = from.toLowerCase();
+  const skip = step === "to" ? from : to;
+  if (skip) {
+    const cur = String(skip).trim().toLowerCase();
     places = places.filter((p) => String(p.name).trim().toLowerCase() !== cur);
   }
   if (!places.length) body += `<div class="body small">none yet</div>`;
