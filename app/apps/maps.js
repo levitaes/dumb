@@ -188,7 +188,7 @@ const modeSelect = (name, current) =>
 
 function homePage(c) {
   const routes = state().routes || [];
-  let body = "";
+  let body = `<div class="body small">saved train connections - use new trip for normal trips</div>`;
   if (!routes.length) {
     body += `<div class="body small">no trains - add some under settings > maps</div>`;
   }
