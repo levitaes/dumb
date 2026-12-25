@@ -233,7 +233,7 @@ export const routes = [
       return c.send({
         title: isUntagged ? UNTAGGED : key,
         body,
-        actions: [["new note", newHref]],
+        actions: [["tags", "/notes"], ["new note", newHref]],
       });
     },
   },
