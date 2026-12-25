@@ -203,7 +203,7 @@ ${to ? `<input type="hidden" name="to" value="${esc(to)}">` : ""}
         : `/maps/new?from=${encodeURIComponent(p.name)}${to ? `&to=${encodeURIComponent(to)}` : ""}`;
     body += `<a class="row" href="${esc(link)}"><b>${esc(p.name)}</b></a>`;
   }
-  return c.send({ title: step, body });
+  return c.send({ title: step, body, actions: [["maps", "/maps"]] });
 }
 
 function summaryPage(c, adv) {
@@ -258,6 +258,7 @@ ${FLAGS.map((f) => flagCheck(f, flags[f] === "on")).join("")}
     actions: [
       ["swap", swapUrl],
       ["change from", `/maps/new?to=${encodeURIComponent(to)}`],
+      ["maps", "/maps"],
     ],
     // text and visual buttons sit next to each other, tightly
     css: ".ib{display:inline-block;padding:2px;vertical-align:bottom;}",
