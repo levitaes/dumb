@@ -235,16 +235,11 @@ ${FLAGS.map((f) => flagCheck(f, flags[f] === "on")).join("")}
 </form>`;
   } else {
     body += `
-<form class="ib" method="get" action="/maps/go">
+<form method="get" action="/maps/go">
 <input type="hidden" name="from" value="${esc(from)}">
 <input type="hidden" name="to" value="${esc(to)}">
 <div class="field"><label>mode</label>${modeSelect("mode", mode)}</div>
-<input type="submit" value="text">
-</form>
-<form class="ib" method="get" action="/maps/visual">
-<input type="hidden" name="from" value="${esc(from)}">
-<input type="hidden" name="to" value="${esc(to)}">
-<input type="submit" value="visual">
+<input type="submit" value="go">
 </form>`;
   }
 
@@ -257,8 +252,6 @@ ${FLAGS.map((f) => flagCheck(f, flags[f] === "on")).join("")}
     title: "trip",
     body,
     actions: [["maps", "/maps"]],
-    // text and visual buttons sit next to each other, tightly
-    css: ".ib{display:inline-block;padding:2px;vertical-align:bottom;}",
   });
 }
 
