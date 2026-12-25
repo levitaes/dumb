@@ -6,7 +6,7 @@ import { settings } from "../lib/settings.js";
 export const path = "/settings";
 export const meta = { desc: "configure this site" };
 
-const NAV = [["apps", "/"], ["settings", "/settings"]];
+const ACTIONS = [["settings", "/settings"]];
 
 const field = (label, control) => `<div class="field"><label>${esc(label)}</label>${control}</div>`;
 const text = (name, value, type = "text") =>
@@ -76,7 +76,7 @@ ${field("timezone (e.g. Europe/Berlin)", text("timezone", w.timezone))}
 ${field("unit", select("temperature_unit", ["celsius", "fahrenheit"], w.temperature_unit))}
 <input type="submit" value="save">
 </form>`;
-      return c.send({ title: "weather", body, nav: NAV });
+      return c.send({ title: "weather", body, actions: ACTIONS });
     },
   },
   {
@@ -122,7 +122,7 @@ ${field("nation (what the NATION topic covers)",
 <input type="submit" value="save">
 </form>
 <div class="body small">the other topics always use the us english edition.</div>`;
-      return c.send({ title: "news", body, nav: NAV });
+      return c.send({ title: "news", body, actions: ACTIONS });
     },
   },
   {
@@ -160,7 +160,7 @@ ${field("nation (what the NATION topic covers)",
 ${rows}
 <input type="submit" value="save">
 </form>`;
-      return c.send({ title: "games", body, nav: NAV });
+      return c.send({ title: "games", body, actions: ACTIONS });
     },
   },
   {
@@ -213,7 +213,7 @@ ${field("from", text("from", ""))}
 ${field("to", text("to", ""))}
 <input type="submit" value="add train">
 </form>`;
-      return c.send({ title: "maps", body, nav: NAV });
+      return c.send({ title: "maps", body, actions: ACTIONS });
     },
   },
   {
@@ -239,7 +239,7 @@ ${field("model", text("model", m.model || "mistral-small-latest"))}
 ${field("system prompt", `<textarea name="system" rows="8">${esc(m.system || "")}</textarea>`)}
 <input type="submit" value="save">
 </form>`;
-      return c.send({ title: "mistral", body, nav: NAV });
+      return c.send({ title: "mistral", body, actions: ACTIONS });
     },
   },
   {
@@ -264,7 +264,7 @@ ${field("subreddits (one per line)", `<textarea name="subreddits" rows="8">${esc
 ${field("default sort", select("default_sort", ["hot", "new", "top"], b.default_sort))}
 <input type="submit" value="save">
 </form>`;
-      return c.send({ title: "boards", body, nav: NAV });
+      return c.send({ title: "boards", body, actions: ACTIONS });
     },
   },
   {
@@ -282,7 +282,7 @@ ${field("messages per account", text("limit", m.limit, "number"))}
 ${field("cache ttl (seconds)", text("cache_ttl", m.cache_ttl, "number"))}
 <input type="submit" value="save">
 </form>`;
-      return c.send({ title: "mail", body, nav: NAV });
+      return c.send({ title: "mail", body, actions: ACTIONS });
     },
   },
   {
@@ -299,7 +299,7 @@ ${field("cache ttl (seconds)", text("cache_ttl", m.cache_ttl, "number"))}
 ${field("cache ttl (seconds)", text("cache_ttl", cal.cache_ttl, "number"))}
 <input type="submit" value="save">
 </form>`;
-      return c.send({ title: "calendar", body, nav: NAV });
+      return c.send({ title: "calendar", body, actions: ACTIONS });
     },
   },
   {
@@ -345,7 +345,7 @@ ${rows || '<div class="body small">no apps</div>'}
       return c.send({
         title: "apps",
         body,
-        nav: NAV,
+        actions: ACTIONS,
         css: ".appup{background:none;border:0;padding:0;margin:0;color:inherit;font:inherit;}.approw input[type=checkbox]{margin-left:8px;}",
       });
     },
@@ -373,7 +373,7 @@ ${field("font size", text("font_size", ui.font_size, "number"))}
 ${field("row height", text("row_height", ui.row_height, "number"))}
 <input type="submit" value="save">
 </form>`;
-      return c.send({ title: "ui", body, nav: NAV });
+      return c.send({ title: "ui", body, actions: ACTIONS });
     },
   },
   {
@@ -388,7 +388,7 @@ ${field("row height", text("row_height", ui.row_height, "number"))}
 <div class="row"><strong>Platform:</strong><span class="small">Bun</span></div>
 <div class="row"><strong>Relation:</strong><span class="small">vaguely related to the levitaes main-website</span></div>
 <div class="row"><strong>Target:</strong><span class="small">Opera Mini native v4.4.34891 240x320px</span></div>`,
-        nav: NAV,
+        actions: ACTIONS,
       }),
   },
 ];
