@@ -199,31 +199,34 @@ function scoreResult(st, result) {
 }
 
 const RESULT_TEXT = {
-  won: "you win!", lost: "dealer wins", push: "push",
-  blackjack: "blackjack! you win!", bust: "bust - dealer wins", dealer: "dealer blackjack - you lose",
+  won: "you win!", lost: "dealer wins", push: "push - tie, nobody wins",
+  blackjack: "blackjack! you win!", bust: "bust - you went over 21",
+  dealer: "dealer blackjack - you lose",
 };
 
 function blackjackPage(c, st) {
   const bj = st.blackjack;
   const h = bj.hand;
-  let body = "";
+  let body = `<div class="body small">get closer to 21 than the dealer without going over. J/Q/K = 10, A = 1 or 11. dealer draws to 17.</div>`;
   if (!h) {
-    body = `<div class="body small">no hand yet - deal to start</div>`;
+    body += `<div class="body"><b>ready to play?</b></div>`;
+    body += row("/games/blackjack/deal", "deal", "start a hand");
   } else {
     const done = h.done;
     const dealerCards = done
-      ? `${h.dealer.map(cardText).join(", ")} (${handValue(h.dealer)})`
+      ? h.dealer.map(cardText).join(", ")
       : `${cardText(h.dealer[0])}, [hidden]`;
-    body += `<div class="body small">dealer: ${esc(dealerCards)}</div>`;
+    body += `<div class="body">dealer: ${esc(dealerCards)}${done ? ` <b>(${handValue(h.dealer)})</b>` : ""}</div>`;
     body += `<div class="body">you: ${esc(h.player.map(cardText).join(", "))} <b>(${handValue(h.player)})</b></div>`;
-    if (done) body += `<div class="body"><b>${esc(RESULT_TEXT[h.result] || "")}</b></div>`;
-  }
-  if (!h || h.done) {
-    body += row("/games/blackjack/deal", "deal");
-  } else {
-    body += row("/games/blackjack/hit", "hit");
-    body += row("/games/blackjack/stand", "stand");
-    if (h.player.length === 2) body += row("/games/blackjack/double", "double");
+    if (done) {
+      body += `<div class="body"><b>${esc(RESULT_TEXT[h.result] || "")}</b></div>`;
+      body += row("/games/blackjack/deal", "new hand", "deal again");
+    } else {
+      body += `<div class="body small">your move:</div>`;
+      body += row("/games/blackjack/hit", "hit", "take another card");
+      body += row("/games/blackjack/stand", "stand", "keep your cards, dealer plays");
+      if (h.player.length === 2) body += row("/games/blackjack/double", "double", "take one card, then stand");
+    }
   }
   body += `<div class="body small">won ${bj.score.won} · lost ${bj.score.lost} · push ${bj.score.push} · streak ${bj.streak}</div>`;
   return c.send({ title: "blackjack", body, actions: [["games", "/games"]] });
