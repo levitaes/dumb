@@ -178,7 +178,7 @@ async function directionsPage(c, from, to, mode, flags) {
   return c.send({
     title: "directions",
     body,
-    actions: [["gdir", url]],
+    actions: [["maps", "/maps"], ["gdir", url]],
   });
 }
 
