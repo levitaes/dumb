@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { esc } from "../lib/page.js";
 import { settings } from "../lib/settings.js";
-import { TRIVIA, pickTrivia } from "../lib/trivia.js";
+import { TRIVIA, pickTrivia, shuffleAnswers } from "../lib/trivia.js";
 import { genTimes, genPower2, genMixed } from "../lib/mathmind.js";
 
 export const path = "/games";
@@ -14,7 +14,7 @@ export const meta = { desc: "small games" };
 const FILE = "/data/games.json";
 
 const emptyState = () => ({
-  trivia: { asked: [], current: null, last: null, score: { right: 0, wrong: 0 }, streak: 0, best: 0 },
+  trivia: { asked: [], current: null, order: null, last: null, score: { right: 0, wrong: 0 }, streak: 0, best: 0 },
   math: {
     times: { q: null, streak: 0, best: 0 },
     power2: { q: null, streak: 0, best: 0 },
@@ -68,13 +68,21 @@ function triviaPage(c, st) {
   if (t.current == null || !TRIVIA[t.current]) {
     if (t.asked.length >= TRIVIA.length) {
       t.asked = [];
-      note = "all 50 seen - starting over";
+      note = `all ${TRIVIA.length} seen - starting over`;
     }
-    t.current = pickTrivia(t.asked);
+    // never repeat the question that was just answered, even across a reset
+    const skip = [...t.asked];
+    if (t.last && Number.isInteger(t.last.id)) skip.push(t.last.id);
+    t.current = pickTrivia(skip);
     if (t.current == null) t.current = 0;
+    t.order = shuffleAnswers(TRIVIA[t.current]);
     save(st);
   }
   const q = TRIVIA[t.current];
+  if (!Array.isArray(t.order) || t.order.length !== q.a.length) {
+    t.order = shuffleAnswers(q);
+    save(st);
+  }
   let body = "";
   if (t.last) {
     body += t.last.ok
@@ -83,8 +91,8 @@ function triviaPage(c, st) {
   }
   if (note) body += `<div class="body small">${esc(note)}</div>`;
   body += `<div class="body"><b>${esc(q.q)}</b></div>`;
-  q.a.forEach((opt, i) => {
-    body += row(`/games/trivia/answer/${i}`, opt);
+  t.order.forEach((ai, pos) => {
+    body += row(`/games/trivia/answer/${pos}`, q.a[ai]);
   });
   body += `<div class="body small">${esc(q.cat)} · seen ${t.asked.length}/${TRIVIA.length} · right ${t.score.right} · wrong ${t.score.wrong} · best streak ${t.best}</div>`;
   return c.send({ title: "trivia", body, actions: [["games", "/games"], ["reset score", "/games/trivia/reset"]] });
@@ -273,14 +281,18 @@ export const routes = [
       const st = load();
       const t = st.trivia;
       if (t.current == null || !TRIVIA[t.current]) return c.redirect("/games/trivia");
-      const i = Math.max(0, Math.min(3, Number(c.params[0]) || 0));
       const q = TRIVIA[t.current];
-      const ok = i === q.c;
+      const order = Array.isArray(t.order) && t.order.length === q.a.length
+        ? t.order
+        : q.a.map((_, i) => i);
+      const pos = Math.max(0, Math.min(q.a.length - 1, Number(c.params[0]) || 0));
+      const ok = order[pos] === q.c;
       if (ok) { t.score.right++; t.streak++; t.best = Math.max(t.best, t.streak); }
       else { t.score.wrong++; t.streak = 0; }
       t.asked.push(t.current);
-      t.last = { ok, qtext: q.q, correct: q.a[q.c] };
+      t.last = { id: t.current, ok, qtext: q.q, correct: q.a[q.c] };
       t.current = null;
+      t.order = null;
       save(st);
       return c.redirect("/games/trivia");
     },
