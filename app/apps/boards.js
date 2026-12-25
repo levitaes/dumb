@@ -1,9 +1,9 @@
-// boards.js - subreddit reader on reddit's Atom RSS feeds.
+// boards.js - subreddit reader on Redlib's RSS feeds.
 // Cached per (sub, sort); posts open a plain detail page; the outbound
 // link and reddit comments are one d-pad click away.
 import { esc } from "../lib/page.js";
 import { settings } from "../lib/settings.js";
-import { parseAtom } from "../lib/atom.js";
+import { parseRedditRss } from "../lib/atom.js";
 import { fetchText } from "../lib/web.js";
 
 export const path = "/boards";
@@ -11,6 +11,7 @@ export const meta = { desc: "subreddit reader" };
 
 const SORTS = ["hot", "new", "top"];
 const TTL = Number(process.env.BOARDS_CACHE_TTL || 600);
+const REDLIB = (process.env.BOARDS_REDLIB_URL || "https://redlib.hbubli.cc").replace(/\/+$/, "");
 
 const feeds = new Map(); // "sub:sort" -> { ts, sub, sort, entries, error }
 
@@ -29,13 +30,13 @@ async function getFeed(sub, sort = defaultSort(), force = false) {
 
   const data = { ts: Date.now(), sub, sort, entries: [], error: "" };
   try {
-    // same request shape as the old app; reddit rate-limits hard, so
-    // anything that is not an atom feed (429 page, login wall) is an error
-    const xml = await fetchText(`https://www.reddit.com/r/${sub}/${sort}/.rss`, {
+    // reddit rate-limits its own rss feeds hard, so read via a redlib
+    // instance; anything that is not its rss feed is an error
+    const xml = await fetchText(`${REDLIB}/r/${encodeURIComponent(sub)}/${sort}/.rss`, {
       ua: "dumb/0.1 personal feature-phone RSS reader", timeout: 15000,
     });
-    if (!/<feed[\s>]/i.test(xml)) throw new Error("reddit did not return a feed (rate limited)");
-    data.entries = parseAtom(xml);
+    if (!/<rss[\s>]/i.test(xml)) throw new Error("could not load feed (instance returned no rss)");
+    data.entries = parseRedditRss(xml, REDLIB);
   } catch (e) {
     data.error = String(e?.message || e);
     if (cached) { cached.error = data.error; return cached; }
@@ -44,15 +45,21 @@ async function getFeed(sub, sort = defaultSort(), force = false) {
   return data;
 }
 
-// find a post across the cached sorts, then force-refresh hot as a fallback
+// find a post across cached sorts first, then fetch missing sorts and
+// force-refresh hot as a fallback
 async function findPost(sub, postId) {
+  for (const sort of SORTS) {
+    const cached = feeds.get(`${sub.toLowerCase()}:${sort}`);
+    const item = cached?.entries.find((e) => e.id === postId);
+    if (item) return [cached, item];
+  }
   for (const sort of SORTS) {
     const feed = await getFeed(sub, sort);
     const item = feed.entries.find((e) => e.id === postId);
-    if (item) return feed, item;
+    if (item) return [feed, item];
   }
   const feed = await getFeed(sub, "hot", true);
-  return feed, feed.entries.find((e) => e.id === postId);
+  return [feed, feed.entries.find((e) => e.id === postId)];
 }
 
 const fmtPublished = (iso) => {
