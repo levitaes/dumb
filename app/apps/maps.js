@@ -126,7 +126,7 @@ function parseGdir(html) {
   return { routes, notices, message };
 }
 
-function renderGdir(html, country) {
+function renderGdir(html, country, map = null) {
   const { routes, notices, message } = parseGdir(html);
   if (!routes.length) return `<div class="body">${esc(message)}</div>`;
   let body = "";
@@ -139,18 +139,39 @@ function renderGdir(html, country) {
   if (notices) body += `<div class="body small">${esc(notices).replace(/\n/g, "<br>")}</div>`;
   const ends = routes.map((r) => r.ends).find(Boolean);
   if (ends) {
-    const src = `/maps/map?${new URLSearchParams({ from: ends.from, to: ends.to, country: country || "de" })}`;
-    body += `<img class="photo" src="${esc(src)}" alt="map">`;
-    body += `<div class="body"><a class="btn" href="${esc(src)}">map</a></div>`;
+    if (map?.data) {
+      body += `<img class="photo" src="data:image/jpeg;base64,${map.data}" alt="map">`;
+    } else if (map?.href) {
+      body += `<div class="body"><a class="btn" href="${esc(map.href)}">map</a></div>`;
+    }
+    if (map?.error) body += `<div class="err">${esc(map.error)}</div>`;
   }
   return body;
 }
 
 async function directionsPage(c, from, to, mode, flags) {
-  const url = gdirUrl(from, to, mode, state().country, flags);
+  const country = state().country;
+  const url = gdirUrl(from, to, mode, country, flags);
   let body;
   try {
-    body = renderGdir(await fetchText(url, { timeout: 15000 }), state().country);
+    const html = await fetchText(url, { timeout: 15000 });
+    let map = null;
+    if (c.q.get("map") === "1") {
+      const ends = parseGdir(html).routes.map((r) => r.ends).find(Boolean);
+      if (ends) {
+        try {
+          const buf = await getStaticMap(ends.from, ends.to, country);
+          map = { data: buf.toString("base64") };
+        } catch (e) {
+          map = { error: `map unavailable: ${String(e?.message || e)}` };
+        }
+      }
+    } else {
+      const params = new URLSearchParams(c.q);
+      params.set("map", "1");
+      map = { href: `/maps/go?${params.toString()}` };
+    }
+    body = renderGdir(html, country, map);
   } catch (e) {
     body = `<div class="err">${esc(String(e?.message || e))}</div>`;
   }
@@ -308,40 +329,6 @@ export const routes = [
   },
 
   {
-    // map image requested separately by the directions page, so it never
-    // delays the text
-    method: "GET",
-    pattern: "/maps/map",
-    fn: async (c) => {
-      const from = (c.q.get("from") || "").trim();
-      const to = (c.q.get("to") || "").trim();
-      const country = ((c.q.get("country") || "de").trim().slice(0, 2) || "de").toLowerCase();
-      if (!from || !to || from.length > 200 || to.length > 200) {
-        return new Response("not found", { status: 404 });
-      }
-      const key = `${country}|${from.toLowerCase()}|${to.toLowerCase()}`;
-      const hit = MAP_CACHE.get(key);
-      if (hit && Date.now() - hit.ts < MAP_TTL) return jpeg(hit.buf);
-      try {
-        const a = await geoapifyGeocode(from, country);
-        const b = await geoapifyGeocode(to, country);
-        const buf = await fetchStaticMap({
-          style: "osm-bright",
-          width: 1000,
-          height: 1000,
-          format: "jpeg",
-          marker: `lonlat:${a.lon},${a.lat}|lonlat:${b.lon},${b.lat}`,
-        });
-        if (MAP_CACHE.size >= 20) MAP_CACHE.delete(MAP_CACHE.keys().next().value);
-        MAP_CACHE.set(key, { ts: Date.now(), buf });
-        return jpeg(buf);
-      } catch {
-        return new Response("map unavailable", { status: 502 });
-      }
-    },
-  },
-
-  {
     // saves the places and renders the text directions on our own page
     method: "GET",
     pattern: "/maps/go",
@@ -405,10 +392,25 @@ export const routes = [
 
 // ---- visual/ping map helpers ----
 const STATIC_KEY = () => process.env.GEOAPIFY_API_KEY || "";
-const jpeg = (buf) =>
-  new Response(buf, {
-    headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=600" },
+
+async function getStaticMap(from, to, country = "de") {
+  const c = ((country || "de").trim().slice(0, 2) || "de").toLowerCase();
+  const key = `${c}|${from.toLowerCase()}|${to.toLowerCase()}`;
+  const hit = MAP_CACHE.get(key);
+  if (hit && Date.now() - hit.ts < MAP_TTL) return hit.buf;
+  const a = await geoapifyGeocode(from, c);
+  const b = await geoapifyGeocode(to, c);
+  const buf = await fetchStaticMap({
+    style: "osm-bright",
+    width: 1000,
+    height: 1000,
+    format: "jpeg",
+    marker: `lonlat:${a.lon},${a.lat}|lonlat:${b.lon},${b.lat}`,
   });
+  if (MAP_CACHE.size >= 20) MAP_CACHE.delete(MAP_CACHE.keys().next().value);
+  MAP_CACHE.set(key, { ts: Date.now(), buf });
+  return buf;
+}
 
 async function geoapifyGeocode(place, country = "de") {
   const key = STATIC_KEY();
