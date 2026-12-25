@@ -308,12 +308,11 @@ ${field("cache ttl (seconds)", text("cache_ttl", cal.cache_ttl, "number"))}
     fn: async (c) => {
       if (c.method === "POST") {
         const fd = await c.form();
-        const order = String(fd.get("order") || "")
-          .split(/\r?\n/)
-          .map((s) => s.trim())
-          .filter(Boolean);
-        // no order field => the phone posted an empty/mangled form: ignore it
-        if (!order.length) return c.redirect("/settings/apps");
+        if (String(fd.get("appform") || "") !== "1") return c.redirect("/settings/apps");
+        const order = [...(settings.get("apps").order || [])];
+        const up = String(fd.get("up") || "").trim();
+        const i = order.indexOf(up);
+        if (i > 0) [order[i - 1], order[i]] = [order[i], order[i - 1]];
         const disabled = [];
         for (const name of order) {
           if (name === "Settings") continue; // escape hatch: always enabled
@@ -325,24 +324,29 @@ ${field("cache ttl (seconds)", text("cache_ttl", cal.cache_ttl, "number"))}
       const a = settings.get("apps");
       const order = a.order || [];
       const disabled = new Set(a.disabled || []);
-      // checkboxes carry unique names — the phone's form serializer
-      // mishandles repeated field names, not checkboxes themselves.
-      // "Settings" is always on by code, so it gets no checkbox at all.
+      // clicking an app name submits the same form and moves it up one row;
+      // the checkbox after it still hides/shows the app. one form so ticks
+      // are saved along with a move click.
       const rows = order
         .filter((name) => name !== "Settings")
         .map((name) => {
           const on = !disabled.has(name) ? " checked" : "";
-          return `<div class="field"><label>${esc(name)}</label>
+          return `<div class="row approw"><button class="appup" type="submit" name="up" value="${esc(name)}">${esc(name)}</button>
 <input type="checkbox" name="${esc("app_" + name)}" value="on"${on}></div>`;
         })
         .join("");
       const body = `
 <form method="post" action="/settings/apps">
+<input type="hidden" name="appform" value="1">
 ${rows || '<div class="body small">no apps</div>'}
-${field("order (one per line)", `<textarea name="order" rows="9">${esc(order.join("\n"))}</textarea>`)}
 <input type="submit" value="save">
 </form>`;
-      return c.send({ title: "apps", body, nav: NAV });
+      return c.send({
+        title: "apps",
+        body,
+        nav: NAV,
+        css: ".appup{background:none;border:0;padding:0;margin:0;color:inherit;font:inherit;}.approw input[type=checkbox]{margin-left:8px;}",
+      });
     },
   },
   {
