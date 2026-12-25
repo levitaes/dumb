@@ -10,15 +10,14 @@ export const path = "/boards";
 export const meta = { desc: "subreddit reader" };
 
 const SORTS = ["hot", "new", "top"];
-const TTL = Number(process.env.BOARDS_CACHE_TTL || 600);
+const TTL = Number(process.env.BOARDS_CACHE_TTL || 60);
+const FEED_CACHE_MAX = 8;
 const REDLIB = (process.env.BOARDS_REDLIB_URL || "https://redlib.hbubli.cc").replace(/\/+$/, "");
 const REDLIB_HOST = (() => {
   try { return new URL(REDLIB).hostname.toLowerCase(); } catch { return ""; }
 })();
 
 const feeds = new Map(); // "sub:sort" -> { ts, sub, sort, entries, error }
-const images = new Map(); // "thumb|full:file" -> { ts, buf, mime }
-const IMG_TTL = 24 * 60 * 60 * 1000;
 
 const subs = () => (settings.get("boards").subreddits || []).map(String).filter(Boolean);
 const lookup = () => new Map(subs().map((s) => [s.toLowerCase(), s]));
@@ -47,6 +46,7 @@ async function getFeed(sub, sort = defaultSort(), force = false) {
     if (cached) { cached.error = data.error; return cached; }
   }
   feeds.set(key, data);
+  while (feeds.size > FEED_CACHE_MAX) feeds.delete(feeds.keys().next().value);
   return data;
 }
 
@@ -117,35 +117,24 @@ async function fetchImage(file) {
 }
 
 async function getImage(file, size) {
-  const key = `${size}:${file.toLowerCase()}`;
-  const cached = images.get(key);
-  if (cached && Date.now() - cached.ts < IMG_TTL) return cached;
-
   const src = await fetchImage(file);
   if (src.length > 15 * 1024 * 1024) throw new Error("image too large");
   const mime = sniffMime(src);
   if (!mime) throw new Error("not an image");
 
-  let buf, outMime;
+  let buf;
   if (size === "thumb") {
-    // thumbnails used to load multi-megabyte originals on every row
-    buf = Buffer.from(await new Bun.Image(src).resize(120, 120, { fit: "fill" }).jpeg({ quality: 72 }).bytes());
-    outMime = "image/jpeg";
+    buf = Buffer.from(await new Bun.Image(src)
+      .resize(64, 64, { fit: "fill" }).jpeg({ quality: 50 }).bytes());
   } else {
-    const meta = await new Bun.Image(src).metadata();
-    if (meta.width > 800 || meta.height > 800) {
-      buf = Buffer.from(await new Bun.Image(src).resize(800, 800, { fit: "inside" }).jpeg({ quality: 80 }).bytes());
-      outMime = "image/jpeg";
-    } else {
-      buf = src;
-      outMime = mime;
-    }
+    const img = new Bun.Image(src);
+    const meta = await img.metadata();
+    const enc = meta.width > 400 || meta.height > 400
+      ? img.resize(400, 400, { fit: "inside" }).jpeg({ quality: 55 })
+      : img.jpeg({ quality: 55 });
+    buf = Buffer.from(await enc.bytes());
   }
-
-  const out = { ts: Date.now(), buf, mime: outMime };
-  images.set(key, out);
-  if (images.size > 200) images.delete(images.keys().next().value);
-  return out;
+  return { buf, mime: "image/jpeg" };
 }
 
 export const routes = [
