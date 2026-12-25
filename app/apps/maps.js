@@ -8,7 +8,6 @@
 //   /maps/go       saves places and renders the directions
 //   /maps/places   the saved-place list (add/remove)
 // gdir (gdir.telae.net) does the routing and geocoding itself.
-import { writeFileSync, existsSync } from "node:fs";
 import { esc } from "../lib/page.js";
 import { settings } from "../lib/settings.js";
 import { qs, fetchBuf, fetchText } from "../lib/web.js";
@@ -19,7 +18,8 @@ export const meta = { desc: "directions" };
 const MODES = ["transit", "driving", "bicycling", "walking"];
 const FLAGS = ["rail", "train", "tram", "subway", "bus", "walking_substeps", "multiple_routes"];
 const TRAIN_FLAGS = ["train", "bus", "tram", "rail", "subway", "multiple_routes"];
-const IMAGE_FILE = "/data/maps_last.jpg";
+const MAP_CACHE = new Map();
+const MAP_TTL = 10 * 60 * 1000;
 
 // ---- state (lives in the "maps" settings section) ----
 const state = () => settings.get("maps");
@@ -78,6 +78,22 @@ const gdirText = (s) =>
   decodeEnt(String(s || "").replace(/<br\s*\/?>/gi, " ").replace(/<[^>]*>/g, ""))
     .replace(/\s+/g, " ").trim();
 
+// pull the resolved origin/destination out of a gdir result heading
+function parseEndpoints(title) {
+  const s = String(title || "").trim();
+  const i = s.indexOf(" -> ");
+  if (i < 0) return null;
+  const left = s.slice(0, i).trim();
+  let to = s.slice(i + 4).trim().replace(/\s+[\d.,]+\s*(?:km|m)\s*$/i, "").trim();
+  let from = left
+    .replace(/^\d{1,2}:\d{2}(?::\d{2})?\s*(?:[ap]m)?\s*-\s*\d{1,2}:\d{2}(?::\d{2})?\s*(?:[ap]m)?\s*/i, "")
+    .replace(/^(?:\d+\s*(?:days?|d|hours?|hrs?|h|minutes?|mins?|m)\s*)+/i, "")
+    .replace(/^\([a-z]+\)\s*/i, "")
+    .trim();
+  if (!from || !to || from.length > 200 || to.length > 200) return null;
+  return { from, to };
+}
+
 function parseGdir(html) {
   const routes = [];
   const re = /<h2[^>]*>([\s\S]*?)<\/h2>\s*<ul[^>]*>([\s\S]*?)<\/ul>/gi;
@@ -93,7 +109,8 @@ function parseGdir(html) {
         ? { head: gdirText(sm[1]), text: gdirText(sm[2]) }
         : { head: "", text: gdirText(raw) });
     }
-    routes.push({ title: gdirText(m[1]), steps });
+    const title = gdirText(m[1]);
+    routes.push({ title, steps, ends: parseEndpoints(title) });
   }
   let notices = "";
   const nm = html.match(/<h1[^>]*>\s*Transport and Copyright Notices\s*<\/h1>\s*<p[^>]*>([\s\S]*?)<\/p>/i);
@@ -109,7 +126,7 @@ function parseGdir(html) {
   return { routes, notices, message };
 }
 
-function renderGdir(html) {
+function renderGdir(html, country) {
   const { routes, notices, message } = parseGdir(html);
   if (!routes.length) return `<div class="body">${esc(message)}</div>`;
   let body = "";
@@ -120,6 +137,12 @@ function renderGdir(html) {
     }
   }
   if (notices) body += `<div class="body small">${esc(notices).replace(/\n/g, "<br>")}</div>`;
+  const ends = routes.map((r) => r.ends).find(Boolean);
+  if (ends) {
+    const src = `/maps/map?${new URLSearchParams({ from: ends.from, to: ends.to, country: country || "de" })}`;
+    body += `<img class="photo" src="${esc(src)}" alt="map">`;
+    body += `<div class="body small"><a href="${esc(src)}">map</a></div>`;
+  }
   return body;
 }
 
@@ -127,7 +150,7 @@ async function directionsPage(c, from, to, mode, flags) {
   const url = gdirUrl(from, to, mode, state().country, flags);
   let body;
   try {
-    body = renderGdir(await fetchText(url, { timeout: 15000 }));
+    body = renderGdir(await fetchText(url, { timeout: 15000 }), state().country);
   } catch (e) {
     body = `<div class="err">${esc(String(e?.message || e))}</div>`;
   }
@@ -285,19 +308,23 @@ export const routes = [
   },
 
   {
-    // visual: geocode both places and show a two-marker static map
+    // map image requested separately by the directions page, so it never
+    // delays the text
     method: "GET",
-    pattern: "/maps/visual",
+    pattern: "/maps/map",
     fn: async (c) => {
       const from = (c.q.get("from") || "").trim();
       const to = (c.q.get("to") || "").trim();
-      if (!from || !to) return c.redirect("/maps");
-      const m = state();
-
-      let body = `<div class="body"><b>${esc(from)}</b> -> <b>${esc(to)}</b></div>`;
+      const country = ((c.q.get("country") || "de").trim().slice(0, 2) || "de").toLowerCase();
+      if (!from || !to || from.length > 200 || to.length > 200) {
+        return new Response("not found", { status: 404 });
+      }
+      const key = `${country}|${from.toLowerCase()}|${to.toLowerCase()}`;
+      const hit = MAP_CACHE.get(key);
+      if (hit && Date.now() - hit.ts < MAP_TTL) return jpeg(hit.buf);
       try {
-        const a = await geoapifyGeocode(from, m.country || "de");
-        const b = await geoapifyGeocode(to, m.country || "de");
+        const a = await geoapifyGeocode(from, country);
+        const b = await geoapifyGeocode(to, country);
         const buf = await fetchStaticMap({
           style: "osm-bright",
           width: 1000,
@@ -305,24 +332,12 @@ export const routes = [
           format: "jpeg",
           marker: `lonlat:${a.lon},${a.lat}|lonlat:${b.lon},${b.lat}`,
         });
-        writeFileSync(IMAGE_FILE, buf);
-        body += `<img class="photo" src="/maps/image" alt="map">`;
-      } catch (e) {
-        body += `<div class="err">${esc(String(e?.message || e))}</div>`;
+        if (MAP_CACHE.size >= 20) MAP_CACHE.delete(MAP_CACHE.keys().next().value);
+        MAP_CACHE.set(key, { ts: Date.now(), buf });
+        return jpeg(buf);
+      } catch {
+        return new Response("map unavailable", { status: 502 });
       }
-      body += `<div class="body"><a href="/maps/summary?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}">back to summary</a></div>`;
-      return c.send({ title: "visual", body });
-    },
-  },
-
-  {
-    method: "GET",
-    pattern: "/maps/image",
-    fn: (c) => {
-      if (!existsSync(IMAGE_FILE)) return new Response("not found", { status: 404 });
-      return new Response(Bun.file(IMAGE_FILE), {
-        headers: { "Content-Type": "image/jpeg", "Cache-Control": "no-cache" },
-      });
     },
   },
 
@@ -388,10 +403,12 @@ export const routes = [
   },
 ];
 
-// ---- visual/ping map helpers (unrouted, kept for easy revival) ----
-// bring them back with a route that calls geoapifyGeocode + fetchStaticMap
-// and serves the saved image from /data/maps_last.jpg
+// ---- visual/ping map helpers ----
 const STATIC_KEY = () => process.env.GEOAPIFY_API_KEY || "";
+const jpeg = (buf) =>
+  new Response(buf, {
+    headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=600" },
+  });
 
 async function geoapifyGeocode(place, country = "de") {
   const key = STATIC_KEY();
