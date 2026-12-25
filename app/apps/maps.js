@@ -227,7 +227,7 @@ ${to ? `<input type="hidden" name="to" value="${esc(to)}">` : ""}
         : `/maps/new?from=${encodeURIComponent(p.name)}${to ? `&to=${encodeURIComponent(to)}` : ""}`;
     body += `<a class="row" href="${esc(link)}"><b>${esc(p.name)}</b></a>`;
   }
-  return c.send({ title: step, body, actions: [["maps", "/maps"]] });
+  return c.send({ title: step, body, actions: [["maps", "/maps", "btn"]] });
 }
 
 function summaryPage(c, adv) {
@@ -274,7 +274,7 @@ ${FLAGS.map((f) => flagCheck(f, flags[f] === "on")).join("")}
   return c.send({
     title: "trip",
     body,
-    actions: [["maps", "/maps"]],
+    actions: [["maps", "/maps", "btn"]],
   });
 }
 
@@ -290,7 +290,7 @@ function placesPage(c) {
     body += `<a class="row" href="/maps/places?del=${i}"><b>${esc(p.name)}</b>
 <span class="small">tap to remove</span></a>`;
   });
-  return c.send({ title: "places", body, actions: [["maps", "/maps"]] });
+  return c.send({ title: "places", body, actions: [["maps", "/maps", "btn"]] });
 }
 
 export const routes = [

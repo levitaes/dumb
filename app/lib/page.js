@@ -36,7 +36,7 @@ export function page(c, { title, body, nav = [], css = "", noTop = false, action
   const actionLine = noTop
     ? ""
     : `<div class="aline"><a href="/">apps</a>${(actions || [])
-        .map(([l, u]) => ` | <a href="${esc(u)}">${esc(l)}</a>`)
+        .map(([l, u, cls]) => ` | <a href="${esc(u)}"${cls ? ` class="${esc(cls)}"` : ""}>${esc(l)}</a>`)
         .join("")}</div>`;
   const navHtml = ""; // nav bar removed — the phone's back button is the way back
   const html = `<!DOCTYPE html>
@@ -59,7 +59,8 @@ a{color:${t.fg};text-decoration:none;}
 form{padding:6px 10px;}
 label{display:block;color:${t.dim};font-size:0.79em;margin:8px 0 2px;}
 input[type=text],input[type=password],input[type=number],input[type=tel],select,textarea{width:100%;box-sizing:border-box;background:#111111;color:${t.fg};border:1px solid ${t.line};padding:6px;font:inherit;}
-input[type=submit]{background:${t.fg};color:${t.bg};border:0;padding:6px 10px;font:inherit;margin-top:8px;}
+input[type=submit],.btn{background:${t.fg};color:${t.bg};border:0;padding:6px 10px;font:inherit;}
+input[type=submit]{margin-top:8px;}
 pre{white-space:pre-wrap;word-break:break-word;font:inherit;margin:0;padding:0;}
 img.photo{display:block;max-width:100%;height:auto;margin:6px 10px;border:0;}
 .body{padding:6px 10px;}
@@ -68,6 +69,7 @@ img.photo{display:block;max-width:100%;height:auto;margin:6px 10px;border:0;}
 .apps a{color:${t.dim};font-size:0.79em;}
 .aline{padding:4px 10px;}
 .aline a{color:${t.dim};font-size:0.79em;}
+.aline a.btn{display:inline-block;color:${t.bg};font-size:1em;}
 ${css}
 </style></head><body>
 <div class="top"><span class="logo">DUMB</span><span class="title">${esc(title || "")}</span></div>
