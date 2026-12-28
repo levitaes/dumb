@@ -18,6 +18,7 @@ All credit to https://github.com/codefl0w/MiniOS for the inspiration.
 |-----|--------------|
 | weather | Open-Meteo, current values plus hourly, cached to disk |
 | notes | reads and writes the sqlite file of my main dashboard project, so notes taken on the phone show up on the pc and back. without that file the app turns itself off |
+| todo | same dashboard sqlite file and todos table as notes: a tick list on the phone, new task is one field |
 | maps | saved places, named train routes, turn by turn text via gdir.telae.net, static maps via geoapify |
 | mail | plain imap, read only, as many accounts as you put in the .env |
 | calendar | google calendar through a refresh token, read only |
@@ -39,7 +40,7 @@ reverse proxy here, swap it if you use something else.
 3. `cp app/config.example.json app/config.json` and put your login in, see
    the next section
 4. edit the traefik labels in compose.yml to your domain. if you do not run
-   the notes app, also delete the `../den-website/data` volume line
+   the notes/todo apps, also delete the `../den-website/data` volume line
 5. `docker compose up -d`
 
 The site listens on port 3000 inside the container.
@@ -79,12 +80,13 @@ The code works for one device and dies after 30 minutes.
 | MISTRAL_API_KEY, MISTRAL_MODEL | ai chat, the settings app can hold the key instead |
 | NEWS_CACHE_TTL, WEATHER_CACHE_TTL, BOARDS_CACHE_TTL | optional cache minutes |
 
-## The notes app
+## The notes/todo apps
 
-The notes app talks to a sqlite file directly instead of running its own
-api. In my setup that file belongs to my main dashboard project, so notes
-taken on the phone show up on the pc and back. That dashboard is not part
-of this repo.
+The notes and todo apps talk to a sqlite file directly instead of running
+their own api. In my setup that file belongs to my main dashboard project,
+so notes and tasks taken on the phone show up on the pc and back. That
+dashboard is not part of this repo. On the phone todo is only a tick list:
+rows toggle `[ ]`/`[x]`, new task is one text field.
 
 For everyone else there are two options.
 

@@ -65,7 +65,7 @@ const DEFAULTS = {
   },
   apps: {
     disabled: [],
-    order: ["Weather", "Notes", "Maps", "Mail", "Calendar", "Boards", "Mistral", "News", "Surfer", "Games", "Settings"],
+    order: ["Weather", "Notes", "Todo", "Maps", "Mail", "Calendar", "Boards", "Mistral", "News", "Surfer", "Games", "Settings"],
   },
   ui: {
     bg: "#000000", fg: "#e8e8e8", dim: "#6b6b6b", accent: "#af5f00", line: "#1c1c1c",

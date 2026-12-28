@@ -14,6 +14,7 @@ import { toRe } from "./lib/web.js";
 const APPS = [
   { name: "Weather", module: "./apps/weather.js" },
   { name: "Notes", module: "./apps/notes.js" },
+  { name: "Todo", module: "./apps/todos.js" },
   { name: "Maps", module: "./apps/maps.js" },
   { name: "Mail", module: "./apps/mail.js" },
   { name: "Calendar", module: "./apps/calendar.js" },
@@ -43,10 +44,18 @@ function enabledApps() {
   const cfg = settings.get("apps");
   const disabled = new Set(cfg.disabled || []);
   let list = loaded.filter((a) => !disabled.has(a.name) && a.mod);
+  const names = list.map((a) => a.name);
   const order = cfg.order || [];
-  if (order.length) {
-    const rank = new Map(order.map((n, i) => [n, i]));
-    list.sort((a, b) => (rank.get(a.name) ?? 99) - (rank.get(b.name) ?? 99));
+  // older settings files do not know apps added later; keep their saved order
+  // but insert unknown apps before Settings so new apps are reachable
+  const fullOrder = [...order.filter((n) => names.includes(n))];
+  const missing = names.filter((n) => !fullOrder.includes(n) && n !== "Settings");
+  const settingsAt = fullOrder.indexOf("Settings");
+  if (missing.length) fullOrder.splice(settingsAt === -1 ? fullOrder.length : settingsAt, 0, ...missing);
+  if (settingsAt === -1 && names.includes("Settings")) fullOrder.push("Settings");
+  if (fullOrder.length) {
+    const rank = new Map(fullOrder.map((n, i) => [n, i]));
+    list.sort((a, b) => rank.get(a.name) - rank.get(b.name));
   }
   return list;
 }

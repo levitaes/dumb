@@ -8,9 +8,9 @@ services:
     volumes:
       - ./app:/app:ro
       - ./data:/data
-      # the notes app is one app among many: it merely reads/writes the
-      # main dashboard's sqlite file. remove this line and notes disables
-      # itself — nothing else in this project knows the dashboard exists.
+      # the notes/todo apps are just apps among many: they merely read/write
+      # the main dashboard's sqlite file. remove this line and they disable
+      # themselves — nothing else in this project knows the dashboard exists.
       - ../den-website/data:/dashboard
     env_file:
       - ./app/.env
