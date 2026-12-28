@@ -155,12 +155,13 @@ const shortSender = (from) => {
 
 async function fetchInbox(force) {
   const cfg = settings.get("mail");
-  const ttl = Number(cfg.cache_ttl) || 600;
+  const ttl = (Number(cfg.cache_ttl) || 600) * 1000;
   const limit = Number(cfg.limit) || 40;
   const now = Date.now();
 
   if (pruneRemovedAccounts()) saveHidden();
-  if (!force && inboxCache.rows.length && now - inboxCache.ts < ttl) return inboxCache;
+  // cache empty inboxes too; otherwise they reconnect on every load
+  if (!force && inboxCache.ts && now - inboxCache.ts < ttl) return inboxCache;
 
   const rows = [];
   const errors = [];
@@ -203,7 +204,7 @@ async function fetchInbox(force) {
   rows.sort((a, b) => b.ts - a.ts);
   const result = { ts: now, rows, errors };
   if (rows.length || !errors.length) {
-    inboxCache.ts = now;
+    inboxCache.ts = Date.now();
     inboxCache.rows = rows;
     inboxCache.errors = errors;
     return result;
@@ -213,7 +214,7 @@ async function fetchInbox(force) {
 
 async function getMessage(key, force = false) {
   const cached = messageCache.get(key);
-  const ttl = Number(settings.get("mail").cache_ttl) || 600;
+  const ttl = (Number(settings.get("mail").cache_ttl) || 600) * 1000;
   if (cached && !force && Date.now() - cached.ts < ttl * 10) return cached.msg;
 
   const [acctName, uid] = key.split(":");
