@@ -124,7 +124,7 @@ export const routes = [
       for (const e of cal.events) {
         const dateQs = ymd === today ? "" : `?date=${encodeURIComponent(ymd)}`;
         body += `<a class="row" href="/calendar/event/${encodeURIComponent(e.id)}${dateQs}">
-<b>${esc(e.start)}</b> ${esc(e.title)}
+<span><b>${esc(e.start)}</b> ${esc(e.title)}</span>
 <span class="small">${esc(e.startRaw)}</span></a>`;
       }
       return c.send({

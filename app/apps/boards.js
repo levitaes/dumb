@@ -194,15 +194,15 @@ export const routes = [
         const thumb = e.thumb_url
           ? `<img class="thumb" src="${esc(proxyImg(e.thumb_url, "thumb"))}" alt="">`
           : "";
-        body += `<a class="row" href="/boards/${encodeURIComponent(canonical)}/${encodeURIComponent(e.id)}">
-${thumb}<b>${esc(e.title)}</b>
-<span class="small">${esc(kindOf(e))} | ${esc(fmtPublished(e.published))}${e.author ? " | u/" + esc(e.author) : ""}</span></a>`;
+        body += `<a class="row postrow" href="/boards/${encodeURIComponent(canonical)}/${encodeURIComponent(e.id)}">
+${thumb}<span class="posttext"><b>${esc(e.title)}</b>
+<span class="small">${esc(kindOf(e))} | ${esc(fmtPublished(e.published))}${e.author ? " | u/" + esc(e.author) : ""}</span></span></a>`;
       }
       return c.send({
         title: `r/${canonical}`,
         body,
         nav: [["apps", "/"], ["boards", "/boards"]],
-        css: ".thumb{float:left;width:50px;height:50px;margin:0 6px 3px 0;border:0;}",
+        css: ".thumb{float:left;width:50px;height:50px;margin:0 6px 3px 0;border:0;}.postrow{flex-direction:row;justify-content:flex-start;}.posttext{display:block;flex:1;min-width:0;}",
       });
     },
   },

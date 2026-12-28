@@ -133,7 +133,7 @@ function renderGdir(html, country, map = null) {
   for (const r of routes) {
     body += `<div class="body"><b>${esc(r.title)}</b></div>`;
     for (const s of r.steps) {
-      body += `<div class="row">${s.head ? `<b>${esc(s.head)}</b> ` : ""}${esc(s.text)}</div>`;
+      body += `<div class="row"><span>${s.head ? `<b>${esc(s.head)}</b> ` : ""}${esc(s.text)}</span></div>`;
     }
   }
   if (notices) body += `<div class="body small">${esc(notices).replace(/\n/g, "<br>")}</div>`;

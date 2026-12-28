@@ -52,7 +52,7 @@ a{color:${t.fg};text-decoration:none;}
 .title{color:${t.dim};font-size:0.86em;margin-left:10px;}
 .main{padding:4px 0 12px;}
 .small{color:${t.dim};font-size:0.79em;}
-.row{display:block;box-sizing:border-box;min-height:${rowHeight}px;padding:7px 10px;border-bottom:1px solid ${t.line};}
+.row{display:block;display:flex;flex-direction:column;justify-content:center;box-sizing:border-box;min-height:${rowHeight}px;padding:7px 10px;border-bottom:1px solid ${t.line};}
 .row .small{display:block;margin-top:2px;}
 .row b{color:${t.fg};}
 .err{color:#d9534f;padding:6px 10px;}

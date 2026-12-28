@@ -161,7 +161,7 @@ function render(c, w) {
     actions: [["refresh", "/weather/refresh"]],
     css: ".temp{font-size:1.86em;font-weight:bold;}" +
       `.desc{color:${ui.dim};margin-left:8px;}` +
-      ".row{display:flex;justify-content:space-between;}" +
+      ".row{display:flex;flex-direction:row;justify-content:space-between;align-items:center;}" +
       `.row .v{color:${ui.fg};}`,
   });
 }

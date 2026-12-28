@@ -37,8 +37,8 @@ const inboxCache = { ts: 0, rows: [], errors: [] };
 const messageCache = new Map(); // "acct:uid" -> { ts, msg }
 const accountMeta = new Map(); // account name -> latest mailbox snapshot
 
-const MAIL_CSS = `.mailrow{overflow:hidden}
-.mailrow a{display:block;float:left;width:78%}
+const MAIL_CSS = `.mailrow{display:flex;flex-direction:row;justify-content:space-between;align-items:center;overflow:hidden}
+.mailrow a{display:block;float:left;width:78%;min-width:0}
 .mailrow .mhide{float:right;width:20%;margin:0;padding:0;text-align:right}
 .mailrow .mhide input[type=submit]{margin:0;padding:3px 6px;font-size:0.79em}`;
 

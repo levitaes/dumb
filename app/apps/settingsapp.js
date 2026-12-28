@@ -374,7 +374,7 @@ ${rows || '<div class="body small">no apps</div>'}
         title: "apps",
         body,
         actions: ACTIONS,
-        css: ".appup{background:none;border:0;padding:0;margin:0;color:inherit;font:inherit;}.approw input[type=checkbox]{margin-left:8px;}",
+        css: ".appup{background:none;border:0;padding:0;margin:0;color:inherit;font:inherit;}.approw{flex-direction:row;justify-content:flex-start;}.approw input[type=checkbox]{margin-left:8px;}",
       });
     },
   },
