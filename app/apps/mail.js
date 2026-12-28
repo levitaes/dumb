@@ -3,6 +3,7 @@
 // (EXAMINE + BODY.PEEK). Lists are cached in memory for cache_ttl
 // seconds, exactly like the old app, so the phone usually gets an instant
 // page.
+import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync } from "node:fs";
 import { esc } from "../lib/page.js";
 import { settings } from "../lib/settings.js";
 import { openMailbox, searchUids, fetchMessageRaw } from "../lib/imap.js";
@@ -12,8 +13,34 @@ import { fmtDate, parseMailDate, cacheAge } from "../lib/web.js";
 export const path = "/mail";
 export const meta = { desc: "imap inbox" };
 
+const HIDDEN_PATH = "/data/mail-hidden.json";
+let hidden = {};
+try {
+  if (existsSync(HIDDEN_PATH)) {
+    const raw = JSON.parse(readFileSync(HIDDEN_PATH, "utf8"));
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      for (const [name, rec] of Object.entries(raw)) {
+        if (!rec || typeof rec !== "object") continue;
+        hidden[name] = {
+          mailbox: String(rec.mailbox || "INBOX"),
+          uidvalidity: String(rec.uidvalidity ?? ""),
+          uids: Array.isArray(rec.uids) ? [...new Set(rec.uids.map(String))] : [],
+        };
+      }
+    }
+  }
+} catch (e) {
+  console.log("mail: hidden load failed:", String(e));
+}
+
 const inboxCache = { ts: 0, rows: [], errors: [] };
 const messageCache = new Map(); // "acct:uid" -> { ts, msg }
+const accountMeta = new Map(); // account name -> latest mailbox snapshot
+
+const MAIL_CSS = `.mailrow{overflow:hidden}
+.mailrow a{display:block;float:left;width:78%}
+.mailrow .mhide{float:right;width:20%;margin:0;padding:0;text-align:right}
+.mailrow .mhide input[type=submit]{margin:0;padding:3px 6px;font-size:0.79em}`;
 
 function accounts() {
   const list = [
@@ -50,6 +77,76 @@ function accounts() {
   return list.filter((a) => a.username && a.password);
 }
 
+function saveHidden() {
+  try {
+    mkdirSync("/data", { recursive: true });
+    const tmp = `${HIDDEN_PATH}.tmp`;
+    writeFileSync(tmp, JSON.stringify(hidden, null, 2), { mode: 0o600 });
+    renameSync(tmp, HIDDEN_PATH);
+  } catch (e) {
+    console.log("mail: hidden save failed:", String(e));
+  }
+}
+
+function pruneRemovedAccounts() {
+  const names = new Set(accounts().map((a) => a.name));
+  if (!names.size) return false;
+  let changed = false;
+  for (const name of Object.keys(hidden)) {
+    if (!names.has(name)) {
+      delete hidden[name];
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function syncHidden(acct, uidvalidity, uids) {
+  const name = acct.name;
+  const mailbox = acct.mailbox || "INBOX";
+  const uv = String(uidvalidity ?? "");
+  const rec = hidden[name];
+  let bucket;
+  let changed = false;
+  if (!rec || rec.mailbox !== mailbox || rec.uidvalidity !== uv) {
+    bucket = { mailbox, uidvalidity: uv, uids: [] };
+    hidden[name] = bucket;
+    changed = true;
+  } else {
+    bucket = rec;
+  }
+  const present = new Set(uids.map(String));
+  const kept = bucket.uids.filter((u) => present.has(u));
+  if (kept.length !== bucket.uids.length) {
+    bucket.uids = kept;
+    changed = true;
+  }
+  if (changed) saveHidden();
+  return new Set(kept);
+}
+
+function isHidden(acctName, uid) {
+  const rec = hidden[acctName];
+  return !!rec && rec.uids.includes(String(uid));
+}
+
+function hideMessage(acctName, uid) {
+  const meta = accountMeta.get(acctName);
+  if (!meta || !meta.uids.has(String(uid))) return false;
+  let rec = hidden[acctName];
+  if (!rec || rec.mailbox !== meta.mailbox || rec.uidvalidity !== meta.uidvalidity) {
+    rec = { mailbox: meta.mailbox, uidvalidity: meta.uidvalidity, uids: [] };
+    hidden[acctName] = rec;
+  }
+  if (!rec.uids.includes(String(uid))) {
+    rec.uids.push(String(uid));
+    saveHidden();
+  }
+  inboxCache.ts = 0;
+  messageCache.delete(`${acctName}:${uid}`);
+  return true;
+}
+
 const shortSender = (from) => {
   const m = String(from || "").match(/^\s*"?([^"<>]*?)"?\s*<([^>]*)>/);
   if (m) return (m[1] || m[2] || "").trim();
@@ -62,6 +159,7 @@ async function fetchInbox(force) {
   const limit = Number(cfg.limit) || 40;
   const now = Date.now();
 
+  if (pruneRemovedAccounts()) saveHidden();
   if (!force && inboxCache.rows.length && now - inboxCache.ts < ttl) return inboxCache;
 
   const rows = [];
@@ -74,7 +172,12 @@ async function fetchInbox(force) {
     let imap;
     try {
       imap = await openMailbox(acct);
-      const uids = (await searchUids(imap)).slice(-limit).reverse();
+      const allUids = (await searchUids(imap)).map(String);
+      const uidvalidity = String(imap.uidvalidity ?? "");
+      const mailbox = acct.mailbox || "INBOX";
+      accountMeta.set(acct.name, { mailbox, uidvalidity, uids: new Set(allUids) });
+      const hiddenUids = syncHidden(acct, uidvalidity, allUids);
+      const uids = allUids.filter((u) => !hiddenUids.has(u)).slice(-limit).reverse();
       for (const uid of uids) {
         const raw = await fetchMessageRaw(imap, uid);
         const msg = parseEmail(raw);
@@ -134,20 +237,34 @@ export const routes = [
     fn: async (c) => {
       const force = c.q.get("refresh") === "1";
       const inbox = await fetchInbox(force);
+      const rows = inbox.rows.filter((r) => {
+        const [acctName, uid] = r.key.split(":");
+        return !isHidden(acctName, uid);
+      });
       let body = ``;
       for (const err of inbox.errors || []) body += `<div class="err">${esc(err)}</div>`;
-      if (!inbox.rows.length) body += `<div class="body small">no messages</div>`;
-      for (const r of inbox.rows) {
-        body += `<a class="row" href="/mail/msg/${esc(r.key)}">
-<b>${esc(r.from)}</b>
+      if (!rows.length) body += `<div class="body small">no messages</div>`;
+      for (const r of rows) {
+        body += `<div class="row mailrow"><a href="/mail/msg/${esc(r.key)}"><b>${esc(r.from)}</b>
 <span class="small">${esc(r.subject)}</span>
-<span class="small">${esc(r.acct)} | ${esc(r.date)}</span></a>`;
+<span class="small">${esc(r.acct)} | ${esc(r.date)}</span></a><form class="mhide" method="post" action="/mail/hide"><input type="hidden" name="key" value="${esc(r.key)}"><input type="submit" value="hide"></form></div>`;
       }
       return c.send({
         title: "mail",
         body,
         actions: [["refresh", "/mail?refresh=1"]],
+        css: MAIL_CSS,
       });
+    },
+  },
+  {
+    method: "POST",
+    pattern: "/mail/hide",
+    fn: async (c) => {
+      const key = String((await c.f("key")) || "");
+      const m = key.match(/^([a-z0-9]+):([0-9]+)$/i);
+      if (m) hideMessage(m[1], m[2]);
+      return c.redirect("/mail");
     },
   },
   {
@@ -156,6 +273,8 @@ export const routes = [
     fn: async (c) => {
       const key = c.params[0];
       if (!/^[a-z0-9]+:[0-9]+$/i.test(key)) return c.redirect("/mail");
+      const [acctName, uid] = key.split(":");
+      if (isHidden(acctName, uid)) return c.redirect("/mail");
       let msg;
       try {
         msg = await getMessage(key);
@@ -166,7 +285,6 @@ export const routes = [
           actions: [["inbox", "/mail"]],
         });
       }
-      const [acctName] = key.split(":");
       const body = `
 <div class="body small">
 from ${esc(msg.from || "-")}<br>
@@ -175,7 +293,8 @@ date ${esc(msg.date || "-")} | ${esc(acctName)}
 </div>
 <div class="body"><b>${esc(msg.subject || "(no subject)")}</b></div>
 <div class="body"><pre>${esc(msg.body)}</pre></div>
-${msg.attachments.length ? `<div class="body small">attachments skipped: ${esc(msg.attachments.join(", "))}</div>` : ""}`;
+${msg.attachments.length ? `<div class="body small">attachments skipped: ${esc(msg.attachments.join(", "))}</div>` : ""}
+<form method="post" action="/mail/hide"><input type="hidden" name="key" value="${esc(key)}"><input type="submit" value="hide"></form>`;
       return c.send({
         title: "mail",
         body,

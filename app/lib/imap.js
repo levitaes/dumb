@@ -132,6 +132,10 @@ export async function openMailbox(acct) {
     if (r.status !== "OK") throw new ImapError("login failed: " + r.text.slice(0, 60));
     r = await imap.cmd(`EXAMINE ${quote(acct.mailbox || "INBOX")}`);
     if (r.status !== "OK") throw new ImapError("examine failed");
+    const uv = r.untagged
+      .map((u) => (u.text || "").match(/\[UIDVALIDITY\s+(\d+)\]/i))
+      .find(Boolean);
+    imap.uidvalidity = uv ? uv[1] : "";
   } catch (e) {
     imap.close();
     throw e;
