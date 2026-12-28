@@ -1,7 +1,8 @@
-// mail.js - read-only IMAP inbox for two accounts (main + stud),
-// merged and sorted by date. Nothing is ever marked read (EXAMINE +
-// BODY.PEEK). Lists are cached in memory for cache_ttl seconds, exactly
-// like the old app, so the phone usually gets an instant page.
+// mail.js - read-only IMAP inbox for configured accounts (main, stud,
+// extra), merged and sorted by date. Nothing is ever marked read
+// (EXAMINE + BODY.PEEK). Lists are cached in memory for cache_ttl
+// seconds, exactly like the old app, so the phone usually gets an instant
+// page.
 import { esc } from "../lib/page.js";
 import { settings } from "../lib/settings.js";
 import { openMailbox, searchUids, fetchMessageRaw } from "../lib/imap.js";
@@ -34,6 +35,16 @@ function accounts() {
       host: process.env.STUD_MAIL_IMAP_HOST || "imap.gmail.com",
       port: Number(process.env.STUD_MAIL_IMAP_PORT) || 993,
       mailbox: process.env.STUD_MAIL_MAILBOX || "INBOX",
+    });
+  }
+  if (process.env.EXTRA_MAIL_USERNAME && process.env.EXTRA_MAIL_PASSWORD && process.env.EXTRA_MAIL_IMAP_HOST) {
+    list.push({
+      name: process.env.EXTRA_MAIL_NAME || "extra",
+      username: process.env.EXTRA_MAIL_USERNAME,
+      password: process.env.EXTRA_MAIL_PASSWORD,
+      host: process.env.EXTRA_MAIL_IMAP_HOST,
+      port: Number(process.env.EXTRA_MAIL_IMAP_PORT) || 993,
+      mailbox: process.env.EXTRA_MAIL_MAILBOX || "INBOX",
     });
   }
   return list.filter((a) => a.username && a.password);

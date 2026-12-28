@@ -72,6 +72,7 @@ The code works for one device and dies after 30 minutes.
 | MAIL_USERNAME, MAIL_PASSWORD | first imap account. app password, not your normal one |
 | MAIL_IMAP_HOST, MAIL_IMAP_PORT | defaults to imap.gmail.com and 993 |
 | STUD_MAIL_USERNAME, STUD_MAIL_PASSWORD, STUD_MAIL_IMAP_HOST, STUD_MAIL_IMAP_PORT | second account, same pattern, leave empty to skip |
+| EXTRA_MAIL_USERNAME, EXTRA_MAIL_PASSWORD, EXTRA_MAIL_IMAP_HOST, EXTRA_MAIL_IMAP_PORT, EXTRA_MAIL_NAME | third account, host required, leave empty to skip |
 | GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN | calendar, needs the calendar.readonly scope |
 | GOOGLE_CALENDAR_ID | defaults to primary |
 | GEOAPIFY_API_KEY | static maps, free tier is plenty |
