@@ -40,6 +40,20 @@ for (const a of APPS) {
   }
 }
 
+// keep the saved app order in sync with apps added later: older settings
+// files do not contain them, so settings > apps would not show them.
+{
+  const saved = settings.get("apps").order || [];
+  const names = loaded.filter((a) => a.mod).map((a) => a.name);
+  const missing = names.filter((n) => !saved.includes(n) && n !== "Settings");
+  if (missing.length) {
+    const order = [...saved];
+    const at = order.indexOf("Settings");
+    order.splice(at === -1 ? order.length : at, 0, ...missing);
+    settings.set("apps", { order });
+  }
+}
+
 function enabledApps() {
   const cfg = settings.get("apps");
   const disabled = new Set(cfg.disabled || []);
