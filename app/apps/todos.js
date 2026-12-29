@@ -1,7 +1,8 @@
 // todos.js — the *shared* todo list app: reads and writes the main
-// dashboard's sqlite file directly, same as notes. The phone view is only
-// a tick list: rows toggle [ ] / [x], new tasks are a single text field.
-// Completed/daily/pin exist in the pc app; the phone ignores them here.
+// dashboard's sqlite file directly, same as notes. The phone shows only the
+// pending list as plain names: tapping a row marks it done in den, which
+// gives it the ✓ there, and hides it from the phone immediately. The phone
+// ignores den's completed archive; archiving/purging is den's job.
 import { Database } from "bun:sqlite";
 import { readFileSync } from "node:fs";
 import { esc } from "../lib/page.js";
@@ -26,31 +27,17 @@ export const meta = { desc: "shared with dashboard" };
 const q = (sql, ...args) => db.query(sql).all(...args);
 const getTodo = (id) => db.query("SELECT * FROM todos WHERE id=? AND username=?").get(id, USER);
 
-// same lazy midnight sweep as the pc app, so done tasks still age into the
-// pc's completed folder and old completed rows get purged. the phone list
-// keeps showing them as [x] until then.
-function sweepTodos(now = Date.now()) {
-  const day = Math.floor(now / 86400000);
-  db.query("UPDATE todos SET done=0, done_day=NULL WHERE username=? AND daily=1 AND done=1 AND (done_day IS NULL OR done_day<?)")
-    .run(USER, day);
-  db.query("UPDATE todos SET completed_at=? WHERE username=? AND daily=0 AND done=1 AND (done_day IS NULL OR done_day<?)")
-    .run(now, USER, day);
-  db.query("DELETE FROM todos WHERE username=? AND completed_at IS NOT NULL AND completed_at<=?")
-    .run(USER, now - 30 * 86400000);
-}
-
-// pinned/daily/completed are pc features — the phone list ignores them and
-// just shows every task as [ ] or [x], oldest first like the pc pending list.
+// the phone is agnostic to den's completed archive: only not-done, not
+// archived tasks are listed. pinned/daily/completed stay pc features.
 function allTodos() {
   return q(
-    "SELECT id, name, done FROM todos WHERE username=? ORDER BY created_at ASC, id ASC",
+    "SELECT id, name FROM todos WHERE username=? AND done=0 AND completed_at IS NULL ORDER BY created_at ASC, id ASC",
     USER
   );
 }
 
 const todoRow = (t) => {
-  const mark = t.done ? "[x]" : "[ ]";
-  return `<form class="togglerow" method="post" action="/todos/${t.id}/toggle"><button class="row" type="submit"><b>${esc(mark + " " + t.name)}</b></button></form>`;
+  return `<form class="togglerow" method="post" action="/todos/${t.id}/done"><button class="row" type="submit"><b>${esc(t.name)}</b></button></form>`;
 };
 
 export const routes = [
@@ -58,7 +45,6 @@ export const routes = [
     method: "GET",
     pattern: "/todos",
     fn: (c) => {
-      sweepTodos();
       const list = allTodos();
       let body = "";
       if (!list.length) body += `<div class="body small">no tasks yet</div>`;
@@ -99,18 +85,16 @@ export const routes = [
     },
   },
   {
+    // tapping a task completes it in den — done=1 is the ✓ there. dumb
+    // hides it right away because the list only shows done=0 rows. den's
+    // own day sweep may later move it to the pc completed archive.
     method: "POST",
-    pattern: "/todos/:id/toggle",
+    pattern: "/todos/:id/done",
     fn: (c) => {
       const t = getTodo(c.params[0]);
       if (!t) return c.redirect("/todos");
-      const now = Date.now();
-      if (t.done) {
-        db.query("UPDATE todos SET done=0, done_day=NULL, completed_at=NULL WHERE id=? AND username=?").run(t.id, USER);
-      } else {
-        db.query("UPDATE todos SET done=1, done_day=?, completed_at=NULL WHERE id=? AND username=?")
-          .run(Math.floor(now / 86400000), t.id, USER);
-      }
+      db.query("UPDATE todos SET done=1, done_day=?, completed_at=NULL WHERE id=? AND username=?")
+        .run(Math.floor(Date.now() / 86400000), t.id, USER);
       return c.redirect("/todos");
     },
   },
