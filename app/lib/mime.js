@@ -1,4 +1,4 @@
-// mime.js — raw RFC5322 message parsing: headers (with RFC2047 encoded
+// mime.js: raw RFC5322 message parsing: headers (with RFC2047 encoded
 // words), multipart walking, content-transfer decoding, and a conservative
 // html→text fallback. Replaces python's email library with ~200 lines that
 // do exactly what the mail app needs.

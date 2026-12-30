@@ -1,4 +1,4 @@
-// auth.js — one login for the whole site, same mechanism as the main
+// auth.js: one login for the whole site, same mechanism as the main
 // dashboard: scrypt against config.json, session cookie stored in sqlite.
 // Login once on the phone, stay logged in for session_days (default 90).
 import { Database } from "bun:sqlite";

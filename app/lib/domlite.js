@@ -1,4 +1,4 @@
-// domlite.js — a small forgiving html parser for messy real-world pages.
+// domlite.js: a small forgiving html parser for messy real-world pages.
 // Builds a dom-ish tree ({ tag, attrs, children, parent }) that the
 // readability scorer and the sanitizer walk. Not spec compliant on
 // purpose: it has to survive tag soup, not pass a conformance suite.
@@ -11,7 +11,7 @@ const VOID = new Set([
 ]);
 
 // raw-text elements: everything until their close tag is opaque content
-// and is dropped whole (scripts, styles — never article text)
+// and is dropped whole (scripts, styles, never article text)
 const RAWTEXT = new Set(["script", "style", "textarea", "template"]);
 
 // opening one of these implicitly closes the still-open tags listed
@@ -122,7 +122,7 @@ export function parseHtml(html) {
     const closing = m[1] === "/";
     const tag = m[2].toLowerCase();
 
-    // find the tag's closing `>` — quotes may legally contain one
+    // find the tag's closing `>`, quotes may legally contain one
     let j = lt + m[0].length;
     let q = null;
     while (j < len) {

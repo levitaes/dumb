@@ -1,4 +1,4 @@
-// page.js — the single place that renders page chrome and theme.
+// page.js: the single place that renders page chrome and theme.
 // Visual language copied from the main dashboard: OLED black, monospace,
 // one orange accent. Every page is a full HTML document with zero JS,
 // navigable purely with a d-pad (links + forms only).
@@ -38,7 +38,7 @@ export function page(c, { title, body, nav = [], css = "", noTop = false, action
     : `<div class="aline"><a href="/">apps</a>${(actions || [])
         .map(([l, u]) => ` | <a href="${esc(u)}">${esc(l)}</a>`)
         .join("")}</div>`;
-  const navHtml = ""; // nav bar removed — the phone's back button is the way back
+  const navHtml = ""; // nav bar removed, the phone's back button is the way back
   const html = `<!DOCTYPE html>
 <html><head>
 <meta charset="utf-8">
@@ -76,7 +76,7 @@ ${css}
 ${navHtml}
 <div class="main">${actionLine}${body}</div>
 </body></html>`;
-  // header profile copied 1:1 from the old flask app — the phone's proxy
+  // header profile copied 1:1 from the old flask app, the phone's proxy
   // (OM4) is happier with plain responses than with cache directives
   return new Response(html, {
     headers: { "Content-Type": "text/html; charset=utf-8", "Connection": "close" },

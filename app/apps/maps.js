@@ -1,5 +1,5 @@
-// maps.js — directions for two places, tuned for a keypad.
-// every place is either picked from the saved list or typed once — and
+// maps.js: directions for two places, tuned for a keypad.
+// every place is either picked from the saved list or typed once, and
 // once typed, it is saved and never typed again.
 //   /maps          home: named train routes + new trip + places
 //   /maps/new      pick two places: type a new one on top, list below

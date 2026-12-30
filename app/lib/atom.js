@@ -1,4 +1,4 @@
-// atom.js — parses the RSS feeds Redlib serves for /r/<sub>/<sort>/.rss,
+// atom.js: parses the RSS feeds Redlib serves for /r/<sub>/<sort>/.rss,
 // including the media enclosures and HTML content Redlib puts in
 // <content:encoded>. Extracts the same signals the old boards app cared about:
 // text, first photo, video flag, outbound link.

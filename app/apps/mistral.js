@@ -1,4 +1,4 @@
-// mistral.js — ai chat as a search-engine replacement for the dumbphone.
+// mistral.js: ai chat as a search-engine replacement for the dumbphone.
 // type a question (cryptic is fine, the system prompt handles that), get
 // a short plain-text answer. the conversation lives in /data and keeps
 // context across turns; "new chat" wipes it.

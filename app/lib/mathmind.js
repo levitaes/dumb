@@ -1,7 +1,7 @@
-// mathmind.js — question generators for the three MathMind modes:
+// mathmind.js: question generators for the three MathMind modes:
 // times tables to 15, the powers of two an it person carries in their
 // head, and mixed mental math with 2-3 digit numbers. Each generator
-// returns { text, answer } — the app stores the current question so
+// returns { text, answer }, the app stores the current question so
 // the answer on the phone is always checked against the right thing.
 const ri = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
 
@@ -13,7 +13,7 @@ export function genTimes() {
 }
 
 // half the time 2^x (x 4..16), half the time log2 of a power of two
-// (exponent 4..20) — the two reflexes a coder needs
+// (exponent 4..20), the two reflexes a coder needs
 export function genPower2() {
   if (Math.random() < 0.5) {
     const e = ri(4, 16);

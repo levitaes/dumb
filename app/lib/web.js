@@ -1,4 +1,4 @@
-// web.js — small shared helpers: route patterns, fetching, date formats.
+// web.js: small shared helpers: route patterns, fetching, date formats.
 
 export const toRe = (p) =>
   new RegExp(

@@ -1,4 +1,4 @@
-// todos.js — the *shared* todo list app: reads and writes the main
+// todos.js: the *shared* todo list app: reads and writes the main
 // dashboard's sqlite file directly, same as notes. The phone shows only the
 // pending list as plain names: tapping a row marks it done in den, which
 // gives it the ✓ there, and hides it from the phone immediately. The phone
@@ -85,7 +85,7 @@ export const routes = [
     },
   },
   {
-    // tapping a task completes it in den — done=1 is the ✓ there. dumb
+    // tapping a task completes it in den, done=1 is the ✓ there. dumb
     // hides it right away because the list only shows done=0 rows. den's
     // own day sweep may later move it to the pc completed archive.
     method: "POST",

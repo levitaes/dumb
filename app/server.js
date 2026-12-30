@@ -1,7 +1,7 @@
-// server.js — dumb-website entry point.
+// server.js: dumb-website entry point.
 // A d-pad-native dashboard for the Opera Mini 4 feature phone:
 // every page is server-rendered plain HTML, no client-side JS at all.
-// One login (session cookie) unlocks every app — no per-app locks.
+// One login (session cookie) unlocks every app, no per-app locks.
 // Apps are self-contained modules: add a file in apps/, one line here.
 
 import { readFileSync, existsSync } from "node:fs";
@@ -94,7 +94,7 @@ async function loginPage(req, method) {
     const username = String(fd.get("username") || "").trim();
     const password = String(fd.get("password") || "");
     if (auth.loginLocked(username)) {
-      err = "too many attempts — wait 5 minutes";
+      err = "too many attempts, wait 5 minutes";
     } else if (auth.verifyLogin(username, password)) {
       auth.clearFails(username);
       const { token, days } = auth.createSession(username);
@@ -109,7 +109,7 @@ async function loginPage(req, method) {
   return page(null, { title: "login", body: loginFormHtml(err), noTop: true });
 }
 
-// ---- pairing pin: 4 digits generated on the server (newpin.sh) —
+// ---- pairing pin: 4 digits generated on the server (newpin.sh),
 // the next device that enters it gets a session; then it is consumed.
 function pinFormHtml(err) {
   return `<form method="post" action="/pin">
@@ -127,7 +127,7 @@ async function pinPage(req, method) {
     try { fd = await req.formData(); } catch { fd = new FormData(); }
     const pin = String(fd.get("pin") || "").replace(/\D/g, "");
     if (auth.loginLocked("pin")) {
-      err = "too many attempts — wait 10 minutes";
+      err = "too many attempts, wait 10 minutes";
     } else if (pin.length === 4 && pairpin.check(pin)) {
       auth.clearFails("pin");
       pairpin.consume();
@@ -236,4 +236,4 @@ async function handle(req) {
 }
 
 Bun.serve({ port: 3000, fetch: handle });
-console.log(`dumb-website on :3000 — apps: ${enabledApps().map((a) => a.name).join(", ")}`);
+console.log(`dumb-website on :3000, apps: ${enabledApps().map((a) => a.name).join(", ")}`);

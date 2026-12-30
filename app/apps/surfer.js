@@ -1,7 +1,7 @@
-// surfer.js — search the web from a 2008 phone: duckduckgo's lite
+// surfer.js: search the web from a 2008 phone: duckduckgo's lite
 // endpoint for results, reading mode for everything else. one input,
 // two behaviors: a query searches, a link opens readable. tapping a
-// result reads the page inside the app — the phone never renders modern
+// result reads the page inside the app, the phone never renders modern
 // websites, it renders their words.
 // past queries are saved (last 20) so repeat searches are one tap.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -163,7 +163,7 @@ export const routes = [
     },
   },
   {
-    // reading mode: structured article html on the site chrome —
+    // reading mode: structured article html on the site chrome,
     // headings, paragraphs, lists, quotes, links and images survive,
     // ads and cookie banners don't. plain phone styling, no client js.
     method: "GET",

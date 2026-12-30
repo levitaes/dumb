@@ -1,6 +1,6 @@
-// imap.js — a minimal read-only IMAP client, hand-rolled because the
+// imap.js: a minimal read-only IMAP client, hand-rolled because the
 // phone stack must stay dependency-free. Supports exactly what the mail
-// app needs: LOGIN, EXAMINE (never SELECT — cannot change mailbox state),
+// app needs: LOGIN, EXAMINE (never SELECT, cannot change mailbox state),
 // UID SEARCH ALL, UID FETCH (BODY.PEEK[]) and LOGOUT. No message is ever
 // marked read on the mail server.
 
@@ -56,7 +56,7 @@ export class Imap {
 
   // Reads one *logical* line. If the line ends with an IMAP literal
   // ({N}), the N bytes plus the rest of the line are consumed first, so
-  // the returned record carries {prefix, literal, suffix} — FETCH
+  // the returned record carries {prefix, literal, suffix}, FETCH
   // responses (message bytes) arrive as literals.
   readLine() {
     if (this.err) return Promise.reject(this.err);

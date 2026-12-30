@@ -1,4 +1,4 @@
-// reader.js — shared reading mode, now with MiniOS's approach
+// reader.js: shared reading mode, now with MiniOS's approach
 // (github.com/codefl0w/MiniOS): fetch any page server-side, extract the
 // article with readability scoring, fall back to r.jina.ai for
 // js-rendered or challenge-protected pages (html flavor first, then
@@ -47,7 +47,7 @@ function doFetch(url) {
 // direct fetch + readability; throws the same friendly errors as before
 async function fetchDirect(url) {
   let r = await doFetch(url);
-  // datacenter ips hit occasional 429 windows — one patient retry passes
+  // datacenter ips hit occasional 429 windows, one patient retry passes
   if (r.status === 429) {
     await sleep(5000);
     r = await doFetch(url);
@@ -154,7 +154,7 @@ export async function fetchReadable(input) {
     lastErr = String(e?.message || e);
   }
 
-  // thin or empty extraction usually means js-rendered or protected —
+  // thin or empty extraction usually means js-rendered or protected,
   // the same signal MiniOS uses to call jina
   if (!result || textLen(result.text) < MIN_TEXT) {
     try {

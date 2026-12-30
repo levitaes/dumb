@@ -10,7 +10,7 @@ services:
       - ./data:/data
       # the notes/todo apps are just apps among many: they merely read/write
       # the main dashboard's sqlite file. remove this line and they disable
-      # themselves — nothing else in this project knows the dashboard exists.
+      # themselves, nothing else in this project knows the dashboard exists.
       - ../den-website/data:/dashboard
     env_file:
       - ./app/.env

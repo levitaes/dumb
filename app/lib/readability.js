@@ -1,4 +1,4 @@
-// readability.js — MiniOS-style reading mode without dependencies
+// readability.js: MiniOS-style reading mode without dependencies
 // (github.com/codefl0w/MiniOS does this in python with lxml + readability-
 // lxml; this is the same approach in plain js): parse the page, drop the
 // noise, score the remaining nodes like Mozilla's reader view (class hints,
@@ -98,7 +98,7 @@ function scoreCandidates(root) {
 }
 
 // the winner plus any sibling that also scored well (real articles are
-// often split across sibling divs) — readability-lxml's trick
+// often split across sibling divs), readability-lxml's trick
 function contentNodes(scores) {
   let best = null;
   let bestScore = 0;
@@ -270,7 +270,7 @@ function serializeBlocks(roots, baseUrl) {
 
   // walks children; loose inline fragments become implicit paragraphs
   // when they are long enough to be body text (>= 40 chars, like the
-  // old heuristic — short fragments are menu crumbs)
+  // old heuristic, short fragments are menu crumbs)
   const walk = (n) => {
     let acc = "";
     const flush = () => {

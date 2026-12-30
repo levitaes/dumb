@@ -1,4 +1,4 @@
-// settings.js — persistent user configuration, kept in /data/settings.json
+// settings.js: persistent user configuration, kept in /data/settings.json
 // so it survives container rebuilds. Deep-merged over defaults: a missing
 // file or a missing key never crashes an app.
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";

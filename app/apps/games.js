@@ -1,4 +1,4 @@
-// games.js — the arcade: Trivia!, MathMind and Blackjack. Designed for
+// games.js: the arcade: Trivia!, MathMind and Blackjack. Designed for
 // linear d-pad navigation: questions, boards and hands are plain text,
 // every move is 2-4 links or one form, state survives the back button
 // in /data/games.json. Which games show is picked in settings > games.

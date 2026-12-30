@@ -1,4 +1,4 @@
-// trivia.js — the Trivia! question bank: 100 German questions about the
+// trivia.js: the Trivia! question bank: 100 German questions about the
 // three subjects every german student gets in school (Geschichte,
 // Biologie, Geografie), four answers each. Pure data plus the randomizer.
 // c is the index of the correct answer. The original 50 stay at indexes

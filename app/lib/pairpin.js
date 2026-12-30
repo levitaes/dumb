@@ -1,4 +1,4 @@
-// pairpin.js — one-time pairing PIN, generated manually on the server
+// pairpin.js: one-time pairing PIN, generated manually on the server
 // (newpin.sh) and written to /data/pairpin.json. The next device that
 // enters it gets a session; the PIN is consumed on success.
 import { readFileSync, unlinkSync, existsSync } from "node:fs";

@@ -1,4 +1,4 @@
-// google.js — OAuth2 refresh-token flow + Google Calendar REST calls,
+// google.js: OAuth2 refresh-token flow + Google Calendar REST calls,
 // hand-rolled (the python version used google-api-python-client; the
 // REST endpoints behind it are simple enough to call directly).
 

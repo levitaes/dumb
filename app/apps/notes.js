@@ -1,12 +1,12 @@
-// notes.js — the *shared* notes app: reads and writes the main
+// notes.js: the *shared* notes app: reads and writes the main
 // dashboard's sqlite database directly, as your one user. It is just one
-// app among many — if the /dashboard volume or this file's tables are
+// app among many, if the /dashboard volume or this file's tables are
 // missing, the module fails to load and shows up as "unavailable" on the
 // home screen. Nothing else in this project knows the dashboard exists.
 //
 // Trash semantics, phone version: the phone PRETENDS deleted notes do not
 // exist. A phone delete only sets deleted_at (the main site's soft delete)
-// and the note vanishes from every phone view immediately — no trash
+// and the note vanishes from every phone view immediately, no trash
 // folder, no restore, no final delete here. Recovery happens on the PC,
 // where trashed notes live in the reserved #deleted folder for 30 days.
 import { Database } from "bun:sqlite";
@@ -41,7 +41,7 @@ const noteImages = (id) => q("SELECT id, mime, size FROM note_images WHERE note_
 const splitTags = (s) =>
   [...new Set(String(s || "").split(",").map((t) => t.trim().toLowerCase()).filter(Boolean))];
 
-// live notes (trash excluded — trashed notes are invisible here), newest first
+// live notes (trash excluded, trashed notes are invisible here), newest first
 function allNotes() {
   return q(
     "SELECT id, title, pinned, updated_at, tags, deleted_at FROM notes WHERE username=? AND deleted_at IS NULL",
@@ -58,7 +58,7 @@ function folderNotes(name) {
 }
 
 // folder list: untagged first, then alphabetical, with counts.
-// trashed notes never appear — from this app's point of view they are gone.
+// trashed notes never appear, from this app's point of view they are gone.
 function folders() {
   const canonical = {};
   for (const r of q("SELECT name FROM tags WHERE username=?", USER)) {
@@ -96,7 +96,7 @@ function recordHistory(noteId, body) {
   db.query("INSERT INTO note_hist(note_id,username,body,ts) VALUES(?,?,?,?)").run(noteId, USER, body, Date.now());
 }
 
-// image type from magic bytes — never trust the browser's content-type
+// image type from magic bytes, never trust the browser's content-type
 function sniff(buf) {
   if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "jpg";
   if (buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "png";
@@ -242,7 +242,7 @@ export const routes = [
     pattern: "/notes/:id",
     fn: (c) => {
       const n = getNote(c.params[0]);
-      // trashed notes are invisible here — same as if they were deleted
+      // trashed notes are invisible here, same as if they were deleted
       if (!n || n.deleted_at) return c.redirect("/notes");
 
       const images = noteImages(n.id);

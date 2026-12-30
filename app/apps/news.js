@@ -1,4 +1,4 @@
-// news.js — google news with the topics you pick in settings, english
+// news.js: google news with the topics you pick in settings, english
 // articles only, as minimal as the other apps: a headline and a source
 // line, tap to read the article inside the app via reading mode.
 // no descriptions, no images.
