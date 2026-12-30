@@ -46,27 +46,36 @@ export function decodeHeader(value) {
 }
 
 // ---- entities / html ----
+const ENTITIES = {
+  quot: '"', apos: "'", lt: "<", gt: ">", amp: "&",
+  nbsp: " ", ensp: " ", emsp: " ", thinsp: " ", zwnj: "", zwj: "", shy: "",
+  lsquo: "\u2018", rsquo: "\u2019", sbquo: "\u201a", ldquo: "\u201c", rdquo: "\u201d", bdquo: "\u201e",
+  ndash: "\u2013", mdash: "\u2014", hellip: "\u2026", bull: "\u2022", middot: "\u00b7", rarr: "\u2192",
+  laquo: "\u00ab", raquo: "\u00bb", euro: "\u20ac", pound: "\u00a3", cent: "\u00a2",
+  copy: "\u00a9", reg: "\u00ae", trade: "\u2122", deg: "\u00b0", times: "\u00d7",
+  auml: "\u00e4", ouml: "\u00f6", uuml: "\u00fc", Auml: "\u00c4", Ouml: "\u00d6", Uuml: "\u00dc",
+  szlig: "\u00df", eacute: "\u00e9", egrave: "\u00e8", agrave: "\u00e0",
+};
+
 export function unescapeEntities(s) {
-  return String(s)
-    .replace(/&#x([0-9a-fA-F]+);/g, (_m, h) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_m, d) => {
-      try { return String.fromCodePoint(Number(d)); } catch { return _m; }
-    })
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&");
+  return String(s).replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g, (m, name) => {
+    if (name[0] !== "#") return Object.hasOwn(ENTITIES, name) ? ENTITIES[name] : m;
+    const code = name[1] === "x" ? parseInt(name.slice(2), 16) : Number(name.slice(1));
+    return code <= 0x10ffff ? String.fromCodePoint(code) : m;
+  });
 }
+
+// Comments, then style, script and title with their contents, then tags.
+// It is one pass, so whichever opens first swallows what is inside it.
+// The tag pattern allows ">" inside a quoted attribute value.
+const MARKUP = /<!--(?:>|[\s\S]*?(?:-->|$))|<(style|script|title)(?![\w-])[^>]*>[\s\S]*?(?:<\/\1\s*>|$)|<\/?[a-zA-Z](?:=\s*(?:"[^"]*"|'[^']*')|=(?!\s*["'])|[^>=])*>|<[\/!?a-zA-Z][^>]*>/gi;
+const LINE_BREAK = /^<(br\b|\/(p|div|li|tr|table|h[1-6]|blockquote)\b)/i;
 
 export function htmlToText(html) {
   return unescapeEntities(
-    String(html || "")
-      .replace(/<(br|BR)[^>]*>/g, "\n")
-      .replace(/<\/(p|div|li|tr|table|h[1-6]|blockquote)[^>]*>/gi, "\n")
-      .replace(/<[^>]+>/g, " ")
+    String(html || "").replace(MARKUP, (tag) => (LINE_BREAK.test(tag) ? "\n" : " "))
   )
+    .replace(/[\u00ad\u034f\u200b-\u200d\ufeff]/g, "")
     .replace(/[ \t\r\f\v]+/g, " ")
     .replace(/\n\s*\n\s*\n+/g, "\n\n")
     .trim();

@@ -1,8 +1,9 @@
-// server.js: basic checks for login, pairing, notes, todos and settings.
+// server.js: basic checks for mail text, login, pairing, notes, todos and settings.
 // start it with tests/run.sh, which provides a temporary app, data and database.
 import { Database } from "bun:sqlite";
 import { randomBytes, scryptSync } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { parseEmail } from "/app/lib/mime.js";
 
 const BASE = "http://127.0.0.1:3000";
 let pass = 0, fail = 0;
@@ -38,6 +39,16 @@ async function up() {
 
 async function run() {
   check("server starts", await up());
+
+  // html mail to text
+  const text = (html) => parseEmail(Buffer.from(`Content-Type: text/html; charset=utf-8\r\n\r\n${html}`)).body;
+  check("style, script and title contents are dropped", text("<title>t</title><style>.a{color:red}</style><script>var a;</script><p>Hello</p>") === "Hello");
+  check("comments are dropped", text("<!--[if mso]><style>td{}</style><![endif]--><!-- a > b --><p>Hello</p>") === "Hello");
+  check("content between conditional comments stays", text("<!--[if !mso]><!--><p>Hello</p><!--<![endif]-->") === "Hello");
+  check("a bracket in an attribute does not leak", text(`<img alt="Home > Deals" src='x.png'><p>Hello</p>`) === "Hello");
+  check("named entities are decoded", text("<p>It&rsquo;s &euro;5&zwnj; &amp;lt;</p>") === "It\u2019s \u20ac5 &lt;");
+  check("a bare less than sign stays", text("<p>1 < 2</p>") === "1 < 2");
+  check("a large style block does not crowd out the text", text(`<style>${".x{}".repeat(5000)}</style><p>Hello</p>`) === "Hello");
 
   // login
   let r = await get("/notes");
