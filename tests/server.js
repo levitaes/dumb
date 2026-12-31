@@ -446,6 +446,18 @@ async function run() {
   const { unread } = await import("/app/lib/discord.js");
   check("unread messages are counted", (await unread({})) === 3 && (await unread({ [chat.id]: next })) === 1);
 
+  // pictures in a chat
+  const pic = newId(), picMessage = newId();
+  fake.messages[chat.id].unshift({ id: picMessage, author: { id: "5", username: "anna" }, content: "", attachments: [
+    { id: pic, content_type: "image/png", width: 2880, height: 2160, proxy_url: "https://media.discordapp.net/attachments/1/2/a.png?ex=1&hm=2&" },
+    { id: newId(), content_type: "application/pdf", proxy_url: "https://media.discordapp.net/attachments/1/2/a.pdf" },
+  ] });
+  const room = async (query = "") => (await get(`/discord/${chat.id}${query}`)).text();
+  const shut = await room();
+  check("a picture is a link until it is opened", shut.includes(`?img=${pic}#m${picMessage}`) && !shut.includes("<img") && shut.includes("(attachment)"));
+  const opened = await room(`?img=${pic}`);
+  check("an opened picture shows small in its message", opened.includes("format=jpeg&amp;quality=low&amp;width=220&amp;height=165") && opened.includes(`href="/discord/${chat.id}#m${picMessage}"><img`));
+
   // counts shown next to apps
   const { later } = await import("/app/lib/later.js");
   let waitingCount = 2;

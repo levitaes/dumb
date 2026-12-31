@@ -51,9 +51,14 @@ export const routes = [
       if (!ch) return gone(c);
       const list = await readChat(ch.id);
       markSeen(ch.id, list.at(-1)?.id);
+      // one picture at a time is shown in its message, the others stay links
+      const open = c.q.get("img");
+      const picture = (m, p) => p.id === open
+        ? `<a class="mimg" href="/discord/${esc(ch.id)}#m${esc(m.id)}"><img src="${esc(p.url)}" width="${p.width}" height="${p.height}" alt="image"></a>`
+        : `<a class="mimg" href="/discord/${esc(ch.id)}?img=${esc(p.id)}#m${esc(m.id)}">image</a>`;
       let body = "";
       for (const m of list) {
-        body += `<div class="msg"><div class="small">${esc(m.author)} | ${esc(when(m.at))}</div><div class="mtext">${esc(m.text)}</div></div>`;
+        body += `<div class="msg" id="m${esc(m.id)}"><div class="small">${esc(m.author)} | ${esc(when(m.at))}</div><div class="mtext">${esc(m.text)}</div>${m.photos.map((p) => picture(m, p)).join("")}</div>`;
       }
       body += `<form id="end" method="post" action="/discord/${esc(ch.id)}">
 <textarea name="text" rows="3"></textarea>
@@ -66,7 +71,7 @@ export const routes = [
         title: ch.name,
         body,
         actions: [["chats", "/discord"], ["refresh", `/discord/${ch.id}?r=${again}#end`]],
-        css: `.msg{padding:7px 10px;border-bottom:1px solid ${line};}.mtext{white-space:pre-wrap;word-break:break-word;}`,
+        css: `.msg{padding:7px 10px;border-bottom:1px solid ${line};}.mtext{white-space:pre-wrap;word-break:break-word;}.mimg{display:block;padding:4px 0;color:${settings.get("ui").accent};}.mimg img{display:block;max-width:100%;height:auto;border:0;}`,
       });
     },
   },

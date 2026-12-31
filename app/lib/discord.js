@@ -92,12 +92,24 @@ export async function findChat(id) {
 
 const nameOf = (u) => u?.global_name || u?.username || "someone";
 
+// pictures the phone can show. Discord's own proxy shrinks and compresses them,
+// so they never pass through this server
+const PHOTO_WIDTH = 220, PHOTO_HEIGHT = 640;
+const isPhoto = (a) => /^image\/(jpeg|png|gif|webp)/.test(a.content_type || "") && a.width && a.height && a.proxy_url;
+function photo(a) {
+  const scale = Math.min(1, PHOTO_WIDTH / a.width, PHOTO_HEIGHT / a.height);
+  const width = Math.max(1, Math.round(a.width * scale)), height = Math.max(1, Math.round(a.height * scale));
+  const url = new URL(a.proxy_url);
+  for (const [k, v] of Object.entries({ format: "jpeg", quality: "low", width, height })) url.searchParams.set(k, v);
+  return { id: a.id, url: url.href, width, height };
+}
+
 function textOfMessage(m, names) {
   const parts = [String(m.content || "")
     .replace(/<@!?(\d+)>/g, (all, id) => "@" + nameOf(m.mentions?.find((u) => u.id === id)))
     .replace(/<#(\d+)>/g, (all, id) => "#" + (names.get(id) || "channel"))
     .replace(/<a?(:\w+:)\d+>/g, "$1")];
-  if (m.attachments?.length) parts.push("(attachment)");
+  if (m.attachments?.some((a) => !isPhoto(a))) parts.push("(attachment)");
   if (m.sticker_items?.length) parts.push("(sticker)");
   return parts.filter(Boolean).join("\n");
 }
@@ -112,8 +124,9 @@ export async function readChat(id, limit = 15) {
       author: m.author?.id === self ? "you" : nameOf(m.author),
       at: snowflakeTime(m.id),
       text: textOfMessage(m, names),
+      photos: (m.attachments || []).filter(isPhoto).map(photo),
     }))
-    .filter((m) => m.text);
+    .filter((m) => m.text || m.photos.length);
 }
 
 export const send = (id, content) =>
