@@ -137,7 +137,8 @@ export const routes = [
       const from = current ? "" : `<input type="hidden" name="from" value="completed">`;
       return c.send({
         title: "task",
-        body: `<div class="body"><b>${label(t)}</b></div>${choices}<form method="get" action="/todos/${t.id}/delete">${from}<input type="submit" value="delete"></form>`,
+        body: `<div class="body"><b>${label(t)}</b></div><div class="choices">${choices}<form method="get" action="/todos/${t.id}/delete">${from}<input type="submit" value="delete"></form></div>`,
+        css: css() + ".choices{padding:0 10px;}.choices form{display:inline-block;padding:0;margin:0 6px 0 0;}",
         actions: [current ? ["tasks", "/todos"] : ["completed", "/todos/completed"]],
       });
     },
