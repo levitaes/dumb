@@ -195,7 +195,7 @@ async function run() {
   await post(`/todos/${milk.id}/toggle`, { done: "1" });
   await post(`/todos/${milk.id}/toggle`, { done: "1" });
   check("ticking twice leaves it ticked", rowOf("milk <b>").done === 1 && rowOf("milk <b>").done_day === dayNow);
-  check("a done task stays on the list", (await todos()).includes('class="done">milk'));
+  check("a done task stays on the list", (await todos()).includes('class="main done" href="/todos/' + milk.id + '"><span>milk'));
   await post(`/todos/${milk.id}/toggle`, { done: "0" });
   check("it can be unticked", rowOf("milk <b>").done === 0 && rowOf("milk <b>").done_day === null);
   await post(`/todos/${milk.id}/toggle`, {});
@@ -205,19 +205,33 @@ async function run() {
   db.query("UPDATE todos SET done=1, done_day=? WHERE name IN ('vitamins', 'milk <b>')").run(dayNow - 1);
   const stored = JSON.stringify(db.query("SELECT * FROM todos").all());
   const morning = await todos();
-  check("yesterday's daily shows as open again", morning.includes('<button type="submit">vitamins'));
+  check("yesterday's daily shows as open again", morning.includes('<span>vitamins'));
   check("yesterday's done task moves to completed", !morning.includes("milk") && morning.includes("completed (1)"));
   check("viewing writes nothing", JSON.stringify(db.query("SELECT * FROM todos").all()) === stored);
   check("completed tasks are listed", (await todos("/todos/completed")).includes("milk"));
   await post(`/todos/${milk.id}/restore`, {});
   check("restore reopens it", rowOf("milk <b>").done === 0 && rowOf("milk <b>").completed_at === null);
 
+  const vit = rowOf("vitamins");
+  const taskPage = () => todos(`/todos/${vit.id}`);
+  const first = await taskPage();
+  check("a task has its own page", ["complete", "prioritize", "remove daily"].every((v) => first.includes(`value="${v}"`)));
+  await post(`/todos/${vit.id}/daily`, { daily: "0" });
+  check("removing daily keeps an open task open", rowOf("vitamins").daily === 0 && rowOf("vitamins").done === 0 && (await todos()).includes("<span>vitamins"));
+  await post(`/todos/${vit.id}/daily`, { daily: "1" });
+  check("a task can be made daily", rowOf("vitamins").daily === 1);
+  await post(`/todos/${vit.id}/pin`, { pinned: "1" });
+  check("a task can be prioritized", rowOf("vitamins").pinned === 1 && (await taskPage()).includes('value="remove priority"'));
+  await post(`/todos/${vit.id}/pin`, { pinned: "0" });
+  check("priority can be removed", rowOf("vitamins").pinned === 0);
   await get(`/todos/${milk.id}/delete`);
   check("opening the delete page keeps the task", !!rowOf("milk <b>"));
   db.query("INSERT INTO todos(username,name,created_at) VALUES('other','not mine',1)").run();
   await post(`/todos/${rowOf("not mine").id}/delete`, {});
   await post(`/todos/${rowOf("not mine").id}/toggle`, { done: "1" });
-  check("another user's task can not be touched", rowOf("not mine")?.done === 0);
+  await post(`/todos/${rowOf("not mine").id}/pin`, { pinned: "1" });
+  await post(`/todos/${rowOf("not mine").id}/daily`, { daily: "1" });
+  check("another user's task can not be touched", rowOf("not mine")?.done === 0 && rowOf("not mine").pinned === 0 && rowOf("not mine").daily === 0);
   await post(`/todos/${milk.id}/delete`, {});
   check("delete removes only that task", !rowOf("milk <b>") && !!rowOf("vitamins"));
 

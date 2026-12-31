@@ -57,14 +57,24 @@ function css() {
 .task button{width:100%;min-height:${Number(ui.row_height) || 36}px;text-align:left;background:none;color:${ui.fg};font:inherit;border:0;padding:6px 10px;}
 .task .done{color:${ui.dim};}
 .task a{display:flex;align-items:center;padding:0 14px;color:${ui.dim};}
+.task a.main{flex:1;min-height:${Number(ui.row_height) || 36}px;padding:6px 10px;color:${ui.fg};}
+.task a.done{color:${ui.dim};}
 .tag{color:${ui.dim};font-size:0.79em;}`;
 }
 
-// one row: the task is a button that does the main thing, x deletes
-function row(t, action, fields, back) {
-  const hidden = Object.entries(fields).map(([k, v]) => `<input type="hidden" name="${k}" value="${v}">`).join("");
-  return `<div class="task"><form class="main" method="post" action="/todos/${t.id}/${action}">${hidden}<button type="submit"${t.done ? ' class="done"' : ""}>${t.pinned ? "* " : ""}${esc(t.name)}${t.daily ? ' <span class="tag">daily</span>' : ""}</button></form><a href="/todos/${t.id}/delete${back}">x</a></div>`;
-}
+const label = (t) => `${t.pinned ? "* " : ""}${esc(t.name)}${t.daily ? ' <span class="tag">daily</span>' : ""}`;
+const remove = (t, back) => `<a href="/todos/${t.id}/delete${back}">x</a>`;
+
+// one row: an open task leads to its own page, x deletes
+const openRow = (t) =>
+  `<div class="task"><a class="main${t.done ? " done" : ""}" href="/todos/${t.id}"><span>${label(t)}</span></a>${remove(t, "")}</div>`;
+// a completed task is a button that restores it
+const completedRow = (t) =>
+  `<div class="task"><form class="main" method="post" action="/todos/${t.id}/restore"><button type="submit">${label(t)}</button></form>${remove(t, "?from=completed")}</div>`;
+
+// a button that asks for one state, so sending it twice changes nothing
+const choice = (t, action, field, value, text) =>
+  `<form method="post" action="/todos/${t.id}/${action}"><input type="hidden" name="${field}" value="${value}"><input type="submit" value="${text}"></form>`;
 
 export const routes = [
   {
@@ -72,7 +82,7 @@ export const routes = [
     pattern: "/todos",
     fn: (c) => {
       const { open, completed } = lists();
-      let body = open.map((t) => row(t, "toggle", { done: t.done ? 0 : 1 }, "")).join("");
+      let body = open.map(openRow).join("");
       if (!open.length) body = `<div class="body small">no tasks</div>`;
       body += `<form method="post" action="/todos/new">
 <label>new task</label><input type="text" name="name" value="">
@@ -90,7 +100,7 @@ export const routes = [
       const { completed } = lists();
       const body = completed.length
         ? `<div class="body small">select to restore. den removes these after 30 days.</div>` +
-          completed.map((t) => row(t, "restore", {}, "?from=completed")).join("")
+          completed.map(completedRow).join("")
         : `<div class="body small">nothing completed</div>`;
       return c.send({ title: "completed", body, actions: [["tasks", "/todos"]], css: css() });
     },
@@ -116,6 +126,45 @@ export const routes = [
       const done = Number(want);
       db.query("UPDATE todos SET done=?, done_day=?, completed_at=NULL WHERE id=? AND username=?")
         .run(done, done ? today() : null, c.params[0], USER);
+      return c.redirect("/todos");
+    },
+  },
+  {
+    method: "GET",
+    pattern: "/todos/:id",
+    fn: (c) => {
+      const t = lists().open.find((x) => String(x.id) === c.params[0]);
+      if (!t) return c.redirect("/todos");
+      return c.send({
+        title: "task",
+        body: `<div class="body"><b>${label(t)}</b></div>` +
+          choice(t, "toggle", "done", t.done ? 0 : 1, t.done ? "not done" : "complete") +
+          choice(t, "pin", "pinned", t.pinned ? 0 : 1, t.pinned ? "remove priority" : "prioritize") +
+          choice(t, "daily", "daily", t.daily ? 0 : 1, t.daily ? "remove daily" : "make daily"),
+        actions: [["tasks", "/todos"]],
+      });
+    },
+  },
+  {
+    method: "POST",
+    pattern: "/todos/:id/pin",
+    fn: async (c) => {
+      const want = await c.f("pinned");
+      if (want !== "0" && want !== "1") return c.redirect("/todos");
+      db.query("UPDATE todos SET pinned=? WHERE id=? AND username=?").run(Number(want), c.params[0], USER);
+      return c.redirect("/todos");
+    },
+  },
+  {
+    method: "POST",
+    pattern: "/todos/:id/daily",
+    fn: async (c) => {
+      const want = await c.f("daily");
+      if (want !== "0" && want !== "1") return c.redirect("/todos");
+      // a daily ticked before today shows as open. keep it open when it stops being daily
+      db.query("UPDATE todos SET done=0, done_day=NULL WHERE id=? AND username=? AND daily=1 AND done=1 AND (done_day IS NULL OR done_day<?)")
+        .run(c.params[0], USER, today());
+      db.query("UPDATE todos SET daily=? WHERE id=? AND username=?").run(Number(want), c.params[0], USER);
       return c.redirect("/todos");
     },
   },
