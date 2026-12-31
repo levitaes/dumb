@@ -40,7 +40,7 @@ export const routes = [
     pattern: "/settings",
     fn: (c) => {
       return menu(c, "settings", [
-        ["app-settings", "app settings", "weather, mail, maps and the other apps"],
+        ["app-settings", "app settings", "settings for individual apps"],
         ["apps", "app layout", "show or hide apps and change their order"],
         ["ui", "ui", "colors, font size, row height and home layout"],
         ["about", "about", "what this site is and who made it"],
