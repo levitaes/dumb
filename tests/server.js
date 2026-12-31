@@ -475,6 +475,10 @@ async function run() {
   check("the editor hands the finished sentence to the chat", written.includes(`action="/discord/${chat.id}"`) && written.includes('name="text" value="hey Hello how"'));
   const cleared = await (await get(`${editorAt}&t=gdkm&clear=clear`)).text();
   check("clear empties the writer", /name="clear" value="clear"> <input type="submit" value="show">/.test(cleared) && !cleared.includes("gdkm") && !cleared.includes("hey"));
+  check("surfer offers TT9 before search", /name="tt9" value="TT9"> <input type="submit" value="search">/.test(await (await get("/surfer")).text()));
+  const searching = (await get("/surfer/go?query=&tt9=TT9")).headers.get("location") || "";
+  const searchText = await (await get(`${searching}&t=gdkm`)).text();
+  check("the writer searches through surfer's own form", searchText.includes('<form method="get" action="/surfer/go"><input type="hidden" name="query" value="Hello"><input type="submit" value="search">'));
   const foreign = await (await get("/tt9?to=//example.com&t=gdkm")).text();
   check("the editor only posts to this site", !foreign.includes("example.com"));
 

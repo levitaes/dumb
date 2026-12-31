@@ -4,6 +4,7 @@
 // result reads the page inside the app, the phone never renders modern
 // websites, it renders their words.
 // past queries are saved (last 20) so repeat searches are one tap.
+import { t9Button, t9Open } from "../lib/t9/editor.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import { esc } from "../lib/page.js";
 import { fetchText } from "../lib/web.js";
@@ -110,7 +111,7 @@ async function search(query) {
 const searchForm = (value = "") => `
 <form method="get" action="/surfer/go">
 <input type="text" name="query" value="${esc(value)}">
-<input type="submit" value="search">
+${t9Button()} <input type="submit" value="search">
 </form>`;
 
 export const routes = [
@@ -147,6 +148,7 @@ export const routes = [
     pattern: "/surfer/go",
     fn: async (c) => {
       const query = (c.q.get("query") || "").trim();
+      if (c.q.has("tt9")) return t9Open(c, { to: "/surfer/go", field: "query", back: "/surfer", draft: query, method: "get", label: "search" });
       if (!query) return c.redirect("/surfer");
       if (looksLikeUrl(query)) return c.redirect(`/surfer/read?url=${encodeURIComponent(query)}`);
       saveQuery(query);
