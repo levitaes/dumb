@@ -16,12 +16,14 @@ export function redirect(to) {
   });
 }
 
+const label = (a) => esc(a.count ? `${a.name} (${a.count})` : a.name);
+
 // the home screen as tiles, three to a row
 function homeGrid(apps) {
   const { line, row_height, font_size } = settings.get("ui");
   // padding rather than line height, which old phone browsers may ignore
   const pad = Math.max(0, Math.round(((Number(row_height) || 36) - (Number(font_size) || 14) * 0.86 * 1.3) / 2));
-  const cells = apps.map((a) => `<td><a href="${esc(a.url)}">${esc(a.name)}</a></td>`);
+  const cells = apps.map((a) => `<td><a href="${esc(a.url)}">${label(a)}</a></td>`);
   while (cells.length % 3) cells.push("<td></td>");
   let rows = "";
   for (let i = 0; i < cells.length; i += 3) rows += `<tr>${cells.slice(i, i + 3).join("")}</tr>`;
@@ -37,7 +39,7 @@ function homeGrid(apps) {
 export function homeScreen(apps) {
   if (settings.get("ui").home === "grid") return homeGrid(apps);
   const body = apps
-    .map((a) => `<a class="row" href="${esc(a.url)}"><b>${esc(a.name)}</b></a>`)
+    .map((a) => `<a class="row" href="${esc(a.url)}"><b>${label(a)}</b></a>`)
     .join("");
   return { body, css: "" };
 }

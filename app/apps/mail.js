@@ -6,6 +6,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync } from "node:fs";
 import { esc } from "../lib/page.js";
 import { settings } from "../lib/settings.js";
+import { later } from "../lib/later.js";
 import { openMailbox, searchUids, fetchMessageRaw } from "../lib/imap.js";
 import { parseEmail } from "../lib/mime.js";
 import { fmtDate, parseMailDate, cacheAge } from "../lib/web.js";
@@ -143,9 +144,24 @@ function hideMessage(acctName, uid) {
     saveHidden();
   }
   inboxCache.ts = 0;
+  inboxCount.expire();
   messageCache.delete(`${acctName}:${uid}`);
   return true;
 }
+
+const inboxCount = later(async () => {
+  let total = 0;
+  for (const acct of accounts()) {
+    const imap = await openMailbox(acct);
+    try {
+      total += (await searchUids(imap)).filter((uid) => !isHidden(acct.name, uid)).length;
+    } finally {
+      imap.close();
+    }
+  }
+  return total;
+});
+export const count = () => inboxCount();
 
 const shortSender = (from) => {
   const m = String(from || "").match(/^\s*"?([^"<>]*?)"?\s*<([^>]*)>/);

@@ -70,6 +70,20 @@ export async function listChats(maxAge) {
   return (await channels(maxAge)).filter(isChat).sort((a, b) => (at(a) < at(b) ? 1 : -1));
 }
 
+export async function unread(seen) {
+  const [chats, self] = await Promise.all([listChats(60000), botId()]);
+  let total = 0;
+  for (const ch of chats) {
+    const last = BigInt(seen[ch.id] || 0);
+    if (!ch.last_message_id || BigInt(ch.last_message_id) <= last) continue;
+    for (const m of await api("GET", `/channels/${ch.id}/messages?limit=15`)) {
+      if (m.author?.id === self || BigInt(m.id) <= last) break;
+      total++;
+    }
+  }
+  return total;
+}
+
 // only chats of this server can be read or written through the site
 export async function findChat(id) {
   const pick = (list) => list.find((ch) => ch.id === id);
@@ -94,6 +108,7 @@ export async function readChat(id, limit = 15) {
   const names = new Map(all.map((ch) => [ch.id, ch.name]));
   return list.reverse()
     .map((m) => ({
+      id: m.id,
       author: m.author?.id === self ? "you" : nameOf(m.author),
       at: snowflakeTime(m.id),
       text: textOfMessage(m, names),

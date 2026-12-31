@@ -1,13 +1,29 @@
 // discord.js: the chats people opened on the discord server, as a messenger.
+import { readFileSync, writeFileSync } from "node:fs";
 import { esc } from "../lib/page.js";
+import { later } from "../lib/later.js";
 import { settings } from "../lib/settings.js";
 import { fmtDate } from "../lib/web.js";
-import { configured, listChats, findChat, readChat, send, snowflakeTime } from "../lib/discord.js";
+import { configured, listChats, findChat, readChat, send, snowflakeTime, unread } from "../lib/discord.js";
 
 if (!configured) throw new Error("DISCORD_BOT_TOKEN, DISCORD_GUILD_ID or DISCORD_PUBLIC_KEY missing");
 
 export const path = "/discord";
 export const meta = { desc: "chats" };
+
+// the newest message seen in each chat, only ids are kept
+const SEEN_PATH = "/data/discord-seen.json";
+let seen = {};
+try { seen = JSON.parse(readFileSync(SEEN_PATH, "utf8")); } catch {}
+const unreadCount = later(() => unread(seen));
+export const count = () => unreadCount();
+
+function markSeen(channel, message) {
+  if (!message || seen[channel] === message) return;
+  seen[channel] = message;
+  try { writeFileSync(SEEN_PATH, JSON.stringify(seen)); } catch (e) { console.log("discord: save failed:", String(e)); }
+  unreadCount.expire();
+}
 
 const when = (ms) => fmtDate(ms, settings.get("weather").timezone);
 const gone = (c) => c.send({ title: "discord", body: `<div class="body small">no such chat</div>`, actions: [["chats", "/discord"]] });
@@ -34,6 +50,7 @@ export const routes = [
       const ch = await findChat(c.params[0]);
       if (!ch) return gone(c);
       const list = await readChat(ch.id);
+      markSeen(ch.id, list.at(-1)?.id);
       let body = "";
       for (const m of list) {
         body += `<div class="msg"><div class="small">${esc(m.author)} | ${esc(when(m.at))}</div><div class="mtext">${esc(m.text)}</div></div>`;

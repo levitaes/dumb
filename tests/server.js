@@ -315,6 +315,14 @@ async function run() {
   await post("/settings/ui", { ...ui, home: "list" });
   check("and a list again", !(await cal("/")).includes("apps-grid"));
 
+  // home screen numbers
+  const home2 = () => cal("/");
+  db.query("INSERT INTO todos(username,name,pinned,created_at) VALUES('tester','urgent',1,1)").run();
+  check("pinned open tasks are counted", (await home2()).includes("Todo (1)"));
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(new Date());
+  await post("/calendar/new", { title: "now", date: today, time: "", description: "" });
+  check("today's events are counted", (await home2()).includes("Calendar (1)"));
+
   // settings
   const saved = () => JSON.parse(readFileSync("/data/settings.json", "utf8")).boards;
   await post("/settings/boards", { subreddits: "r/one\ntwo", default_sort: "new", instance: "https://example.com/" });
@@ -336,7 +344,8 @@ async function run() {
   const press = (user) => ({ type: 3, guild_id: "77", application_id: "9", token: "t", data: { custom_id: "dumb_signup" }, member: { user: { id: user, username: "anna" } } });
   const chats = () => fake.channels.filter((c) => c.topic);
   const stranger = generateKeyPairSync("ed25519").privateKey;
-  check("a forged click is refused", (await click(press("5"), stranger)).status === 401 && !fake.calls.length);
+  const quiet = fake.calls.length;
+  check("a forged click is refused", (await click(press("5"), stranger)).status === 401 && fake.calls.length === quiet);
   check("discord's address check is answered", (await (await click({ type: 1 })).json()).type === 1);
 
   await post("/settings/discord", { action: "setup" });
@@ -385,6 +394,28 @@ async function run() {
   await post("/settings/discord", { action: "save", signup_name: "start here", category_name: "chats", welcome: "hello", button: "go", chat_name: "chat {name}", first_message: "hey", nick: "eric", bio: "slow replies" });
   const profile = fake.calls.find((c) => c.path === "/guilds/77/members/@me");
   check("settings reach the server", signup.name === "start here" && profile?.body.nick === "eric" && profile.body.bio === "slow replies");
+
+  const waiting = newId();
+  fake.messages[chat.id].push({ id: waiting, author: { id: "5", username: "anna" }, content: "you there?" });
+  chats()[0].last_message_id = waiting;
+  await get("/discord");
+  await post(`/settings/discord`, { action: "setup" });
+  const fresh = async () => { await cal("/"); await Bun.sleep(300); return cal("/"); };
+  await get(`/discord/${chat.id}`);
+  check("an opened chat counts as read", !(await fresh()).includes("Discord ("));
+  const next = newId();
+  fake.messages[chat.id].push({ id: next, author: { id: "5", username: "anna" }, content: "hello?" });
+  chats()[0].last_message_id = next;
+  await get(`/discord/${chat.id}`);
+  const later2 = newId();
+  fake.messages[chat.id].push({ id: later2, author: { id: "5", username: "anna" }, content: "?" });
+  chats()[0].last_message_id = later2;
+  await post("/settings/discord", { action: "rename", channel: chat.id, name: "anna b" });
+  await get(`/discord/${chat.id}`);
+  check("and stays read after the next message is opened", !(await fresh()).includes("Discord ("));
+
+  const { unread } = await import("/app/lib/discord.js");
+  check("unread messages are counted", (await unread({})) === 3 && (await unread({ [chat.id]: next })) === 1);
 
   // logout and pairing
   await get("/logout");

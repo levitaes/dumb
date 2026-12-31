@@ -31,6 +31,10 @@ All credit to https://github.com/codefl0w/MiniOS for the inspiration.
 Every app checks for its own credentials at startup and hides itself when
 something is missing. Start with an empty .env and add keys as you go.
 
+The home screen shows numbers next to some apps: mail in the inbox, open
+pinned tasks, unread discord messages and today's events. Slow ones show the
+last known value and update in the background every few minutes.
+
 ## Self hosting
 
 You need docker with compose and a domain pointed at the box. traefik is the

@@ -192,6 +192,7 @@ function homePage(c) {
     name: a.name,
     desc: a.mod.meta?.desc || "",
     url: a.mod.path || "/",
+    count: a.mod.count?.() || 0,
   }));
   return page(c, { title: "apps", ...homeScreen(apps), noTop: true });
 }
@@ -238,4 +239,6 @@ async function handle(req) {
 }
 
 Bun.serve({ port: 3000, fetch: handle });
+// fetch the home screen numbers once, so the first visit already has them
+for (const a of enabledApps()) a.mod.count?.();
 console.log(`dumb-website on :3000, apps: ${enabledApps().map((a) => a.name).join(", ")}`);

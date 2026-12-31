@@ -46,6 +46,9 @@ function lists() {
   return { open, completed };
 }
 
+// the home screen counts the pinned tasks that are still open
+export const count = () => lists().open.filter((t) => t.pinned && !t.done).length;
+
 function css() {
   const ui = settings.get("ui");
   return `.task{display:flex;border-bottom:1px solid ${ui.line};}

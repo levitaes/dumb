@@ -6,6 +6,7 @@ import { esc } from "../lib/page.js";
 import { settings } from "../lib/settings.js";
 import { gcal, calendarId, localMidnight } from "../lib/google.js";
 import { icalEvents } from "../lib/ical.js";
+import { later } from "../lib/later.js";
 
 export const path = "/calendar";
 export const meta = { desc: "month view and events" };
@@ -158,6 +159,19 @@ async function external(from, to) {
   for (const e of results.flatMap((r) => r.events)) unique.set(`${e.date} ${e.time} ${e.title}`, e);
   return { events: [...unique.values()], error: results.map((r) => r.error).filter(Boolean).join(", ") };
 }
+
+// today's events for the home screen
+const todayYmd = () => localYmd(new Date(), zone());
+const outsideToday = later(async () => {
+  const today = todayYmd();
+  const { events, error } = await external(today, addDays(today, 1));
+  if (error && !events.length) throw new Error(error);
+  return events.length;
+}, { key: todayYmd });
+export const count = () => {
+  const today = todayYmd();
+  return localEvents(today, addDays(today, 1)).length + (outsideToday() || 0);
+};
 
 // ---- own events ----
 const localEvents = (from, to) =>
