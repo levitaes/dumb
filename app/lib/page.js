@@ -22,8 +22,9 @@ const label = (a) => esc(a.count ? `${a.name} (${a.count})` : a.name);
 function homeGrid(apps) {
   const { line, row_height, font_size } = settings.get("ui");
   // padding rather than line height, which old phone browsers may ignore
-  const pad = Math.max(0, Math.round(((Number(row_height) || 36) - (Number(font_size) || 14) * 0.86 * 1.3) / 2));
-  const cells = apps.map((a) => `<td><a href="${esc(a.url)}">${label(a)}</a></td>`);
+  const pad = Math.max(0, Math.round(((Number(row_height) || 36) - (Number(font_size) || 14) * 0.86 * 1.3 * 2) / 2));
+  // every tile has two lines: the phone tabs through uneven tiles out of order
+  const cells = apps.map((a) => `<td><a href="${esc(a.url)}">${esc(a.name)}<br>${a.count ? `(${Number(a.count)})` : "&nbsp;"}</a></td>`);
   while (cells.length % 3) cells.push("<td></td>");
   let rows = "";
   for (let i = 0; i < cells.length; i += 3) rows += `<tr>${cells.slice(i, i + 3).join("")}</tr>`;
