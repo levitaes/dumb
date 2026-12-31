@@ -4,6 +4,9 @@
 
 let cached = { token: "", expires: 0 };
 
+// the tests point this at a local stand in
+const FAKE = process.env.GOOGLE_API;
+
 export async function accessToken() {
   if (cached.token && Date.now() < cached.expires - 60000) return cached.token;
   const body = new URLSearchParams({
@@ -12,7 +15,7 @@ export async function accessToken() {
     refresh_token: process.env.GOOGLE_REFRESH_TOKEN || "",
     grant_type: "refresh_token",
   });
-  const r = await fetch("https://oauth2.googleapis.com/token", {
+  const r = await fetch(FAKE ? `${FAKE}/token` : "https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body,
@@ -33,7 +36,7 @@ export function calendarId() {
 export async function gcal(path, params) {
   const at = await accessToken();
   const url = new URL(
-    `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId())}${path}`
+    `${FAKE || "https://www.googleapis.com"}/calendar/v3/calendars/${encodeURIComponent(calendarId())}${path}`
   );
   for (const [k, v] of Object.entries(params || {})) url.searchParams.set(k, v);
   const r = await fetch(url, {

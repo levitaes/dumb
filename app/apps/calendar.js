@@ -1,20 +1,31 @@
-// calendar.js - Google Calendar events via the shared refresh
-// token, with a memory cache. One site login covers this app (the old
-// per-app password gate is gone by design).
+// calendar.js: a month view of your own events plus google calendar.
+// Own events are stored in dumb's database and can be added, edited and
+// deleted here. Google events are read only and cached in memory per month.
+import { Database } from "bun:sqlite";
 import { esc } from "../lib/page.js";
 import { settings } from "../lib/settings.js";
 import { gcal, localMidnight } from "../lib/google.js";
 
 export const path = "/calendar";
-export const meta = { desc: "today's events" };
+export const meta = { desc: "month view and events" };
 
-const cache = { ts: 0, ymd: "", tz: "", events: [], error: "" };
+const db = new Database("/data/dumb.db", { create: true });
+db.exec(`CREATE TABLE IF NOT EXISTS events(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+  date TEXT NOT NULL, time TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)`);
+db.exec("CREATE INDEX IF NOT EXISTS events_date ON events(date)");
 
-function localYmd(tz) {
+const useGoogle = !!process.env.GOOGLE_REFRESH_TOKEN;
+const cache = new Map();
+const CACHE_MAX = 6;
+
+const zone = () => settings.get("weather").timezone || "Europe/Berlin";
+
+function localYmd(date, tz) {
   const parts = {};
   for (const p of new Intl.DateTimeFormat("en-CA", {
     timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit",
-  }).formatToParts(new Date())) parts[p.type] = p.value;
+  }).formatToParts(date)) parts[p.type] = p.value;
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
@@ -22,116 +33,285 @@ function isYmd(s) {
   const m = String(s || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return false;
   const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  if (y < 1970 || y > 2100) return false;
   const dt = new Date(Date.UTC(y, mo - 1, d));
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
 }
 
 function addDays(ymd, n) {
   const [y, m, d] = ymd.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d + n));
-  return dt.toISOString().slice(0, 10);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 }
 
-function fmtDay(ymd, tz) {
-  try {
-    return new Intl.DateTimeFormat("de-DE", {
-      timeZone: tz, weekday: "short", day: "2-digit", month: "2-digit", year: "numeric",
-    }).format(localMidnight(ymd, tz));
-  } catch {
-    return ymd;
+// first day of the month n months away
+function addMonths(ymd, n) {
+  const [y, m] = ymd.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 10);
+}
+
+const utcFormat = (ymd, opts) =>
+  new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...opts }).format(new Date(`${ymd}T00:00:00Z`));
+const fmtDay = (ymd) => utcFormat(ymd, { weekday: "short", day: "2-digit", month: "short", year: "numeric" });
+const fmtMonth = (ymd) => utcFormat(ymd, { month: "long", year: "numeric" });
+
+function fmtClock(value, tz) {
+  return new Intl.DateTimeFormat("de-DE", { timeZone: tz, hour: "2-digit", minute: "2-digit" }).format(new Date(value));
+}
+
+// ---- google ----
+// one entry per day an event touches, limited to [from, to)
+function googleDays(item, tz, from, to) {
+  const allDay = !item.start?.dateTime;
+  let first, last, time = "";
+  if (allDay) {
+    if (!item.start?.date) return [];
+    first = item.start.date;
+    last = addDays(item.end?.date || addDays(first, 1), -1);
+  } else {
+    const start = new Date(item.start.dateTime);
+    const end = new Date(item.end?.dateTime || item.start.dateTime);
+    first = localYmd(start, tz);
+    last = localYmd(new Date(Math.max(start.getTime(), end.getTime() - 1)), tz);
+    time = fmtClock(start, tz);
   }
-}
-
-function fmtEventTime(item, tz, which) {
-  const v = item[which]?.dateTime || item[which]?.date || "";
-  if (!v) return "";
-  if (item[which].date && !item[which].dateTime) return "all day";
-  try {
-    return new Intl.DateTimeFormat("de-DE", {
-      timeZone: tz, hour: "2-digit", minute: "2-digit",
-    }).format(new Date(v));
-  } catch {
-    return v;
+  const out = [];
+  for (let d = first < from ? from : first; d <= last && d < to; d = addDays(d, 1)) {
+    out.push({
+      date: d,
+      time: d === first ? time : "",
+      title: item.summary || "(no title)",
+      description: item.description || "",
+      href: `/calendar/event/${encodeURIComponent(item.id)}?date=${d}`,
+    });
   }
+  return out;
 }
 
-async function fetchEvents(ymd, force) {
-  const ttl = Number(settings.get("calendar").cache_ttl) || 600;
-  const weather = settings.get("weather");
-  const tz = weather.timezone || "Europe/Berlin";
-
-  if (!force && cache.ymd === ymd && cache.tz === tz && cache.ts &&
-      Date.now() - cache.ts < ttl) return cache;
-
-  const data = { ts: Date.now(), ymd, tz, events: [], error: "" };
+// events between two local days. results are cached, a failed request keeps
+// the last good copy and reports the error.
+async function google(from, to, force) {
+  if (!useGoogle) return { events: [], error: "" };
+  const tz = zone();
+  const key = `${from} ${to} ${tz}`;
+  const hit = cache.get(key);
+  const ttl = (Number(settings.get("calendar").cache_ttl) || 600) * 1000;
+  if (!force && hit && Date.now() - hit.ts < ttl) return { events: hit.events, error: "" };
   try {
-    const start = localMidnight(ymd, tz);
-    const end = localMidnight(addDays(ymd, 1), tz);
     const result = await gcal("/events", {
-      timeMin: start.toISOString(),
-      timeMax: end.toISOString(),
+      timeMin: localMidnight(from, tz).toISOString(),
+      timeMax: localMidnight(to, tz).toISOString(),
       singleEvents: "true",
       orderBy: "startTime",
-      maxResults: 50,
+      maxResults: 250,
     });
-    cache.ts = Date.now();
-    cache.ymd = ymd;
-    cache.tz = tz;
-    cache.events = (result.items || []).map((item) => ({
-      id: item.id,
-      title: item.summary || "(no title)",
-      startRaw: item.start?.dateTime || item.start?.date || "",
-      start: fmtEventTime(item, tz, "start"),
-      end: fmtEventTime(item, tz, "end"),
-      location: item.location || "",
-      description: item.description || "",
-    }));
-    cache.error = "";
-    return cache;
+    const events = (result.items || []).flatMap((item) => googleDays(item, tz, from, to));
+    cache.delete(key);
+    cache.set(key, { ts: Date.now(), events });
+    if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
+    return { events, error: "" };
   } catch (e) {
-    const error = String(e?.message || e);
-    if (cache.ymd === ymd && cache.tz === tz) {
-      cache.error = error;
-      return cache;
-    }
-    data.error = error;
-    return data;
+    return { events: hit?.events || [], error: String(e?.message || e) };
   }
 }
+
+// ---- own events ----
+const localEvents = (from, to) =>
+  db.query("SELECT * FROM events WHERE date>=? AND date<? ORDER BY date, time, id LIMIT 500")
+    .all(from, to)
+    .map((e) => ({ ...e, href: `/calendar/local/${e.id}` }));
+
+const getLocal = (id) => db.query("SELECT * FROM events WHERE id=?").get(id);
+
+// all day events first, then by time
+const byTime = (a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time);
+
+const dayHref = (d) => `/calendar?date=${d}`;
+
+const eventRow = (e) => `<a class="row" href="${esc(e.href)}">
+<span><b>${esc(e.time || "all day")}</b> ${esc(e.title)}</span>
+${e.description ? `<span class="small">${esc(e.description.slice(0, 80))}</span>` : ""}</a>`;
+
+function gridCss() {
+  const ui = settings.get("ui");
+  return `.month{display:flex;justify-content:space-between;padding:4px 10px;}
+.month a{color:${ui.dim};}
+table.cal{width:100%;table-layout:fixed;border-collapse:collapse;text-align:center;border-bottom:1px solid ${ui.line};}
+.cal th{color:${ui.dim};font-size:0.79em;font-weight:normal;padding:2px 0;}
+.cal td{padding:0;border-top:1px solid ${ui.line};}
+.cal td a{display:block;padding:3px 0 1px;line-height:1.1;}
+.cal td i{display:block;font-style:normal;font-size:0.79em;line-height:1;color:${ui.accent};}
+.cal td.today a{color:${ui.accent};font-weight:bold;}
+.cal td.sel{background:${ui.fg};}
+.cal td.sel a,.cal td.sel i{color:${ui.bg};}`;
+}
+
+function grid(selected, today, marked) {
+  const first = addMonths(selected, 0);
+  const next = addMonths(selected, 1);
+  const lead = (new Date(`${first}T00:00:00Z`).getUTCDay() + 6) % 7; // monday first
+  const cells = Array(lead).fill("<td></td>");
+  for (let d = first; d < next; d = addDays(d, 1)) {
+    const cls = [d === today ? "today" : "", d === selected ? "sel" : ""].filter(Boolean).join(" ");
+    cells.push(`<td${cls ? ` class="${cls}"` : ""}><a href="${dayHref(d)}">${Number(d.slice(8))}<i>${marked.has(d) ? "•" : "&nbsp;"}</i></a></td>`);
+  }
+  while (cells.length % 7) cells.push("<td></td>");
+  let rows = "";
+  for (let i = 0; i < cells.length; i += 7) rows += `<tr>${cells.slice(i, i + 7).join("")}</tr>`;
+  const head = ["mo", "tu", "we", "th", "fr", "sa", "su"].map((n) => `<th>${n}</th>`).join("");
+  return `<table class="cal"><tr>${head}</tr>${rows}</table>`;
+}
+
+// ---- forms ----
+function eventForm(action, values, error) {
+  return `${error ? `<div class="err">${esc(error)}</div>` : ""}
+<form method="post" action="${esc(action)}">
+<label>title</label><input type="text" name="title" value="${esc(values.title)}">
+<label>date (yyyy-mm-dd)</label><input type="text" name="date" value="${esc(values.date)}">
+<label>time (hh:mm, empty for all day)</label><input type="text" name="time" value="${esc(values.time)}">
+<label>description</label><textarea name="description" rows="3">${esc(values.description)}</textarea>
+<input type="submit" value="save">
+</form>`;
+}
+
+async function readForm(c) {
+  const values = {
+    title: (await c.f("title")).trim().slice(0, 200),
+    date: (await c.f("date")).trim(),
+    time: (await c.f("time")).trim(),
+    description: (await c.f("description")).trim().slice(0, 2000),
+  };
+  // t9 friendly: 930 and 9.30 both mean 09:30
+  const t = values.time.match(/^(\d{1,2})[:.]?(\d{2})$/);
+  const clock = t && Number(t[1]) < 24 && Number(t[2]) < 60;
+  if (clock) values.time = `${t[1].padStart(2, "0")}:${t[2]}`;
+  let error = "";
+  if (!values.title) error = "title is required";
+  else if (!isYmd(values.date)) error = "date must be yyyy-mm-dd";
+  else if (values.time && !clock) error = "time must be hh:mm";
+  return { values, error };
+}
+
+const gone = (c) => c.redirect("/calendar");
 
 export const routes = [
   {
     method: "GET",
     pattern: "/calendar",
     fn: async (c) => {
-      const force = c.q.get("refresh") === "1";
-      const weather = settings.get("weather");
-      const tz = weather.timezone || "Europe/Berlin";
-      const today = localYmd(tz);
+      const today = localYmd(new Date(), zone());
       const requested = c.q.get("date");
-      const ymd = isYmd(requested) ? requested : today;
-      const cal = await fetchEvents(ymd, force);
+      const selected = isYmd(requested) ? requested : today;
+      const from = addMonths(selected, 0);
+      const to = addMonths(selected, 1);
+      const remote = await google(from, to, c.q.get("refresh") === "1");
+      const events = [...localEvents(from, to), ...remote.events].sort(byTime);
+      const marked = new Set(events.map((e) => e.date));
+      // moving to the current month lands on today, any other on its first day
+      const monthHref = (d) => (d.slice(0, 7) === today.slice(0, 7) ? "/calendar" : dayHref(d));
+      const day = events.filter((e) => e.date === selected);
 
-      const dayHref = (d) => (d === today ? "/calendar" : `/calendar?date=${d}`);
-      const prevHref = dayHref(addDays(ymd, -1));
-      const nextHref = dayHref(addDays(ymd, 1));
-      const refreshHref = ymd === today ? "/calendar?refresh=1" : `/calendar?date=${ymd}&refresh=1`;
+      const body = `<div class="month"><a href="${monthHref(addMonths(selected, -1))}">&lt; prev</a><b>${esc(fmtMonth(selected))}</b><a href="${monthHref(addMonths(selected, 1))}">next &gt;</a></div>
+${grid(selected, today, marked)}
+<div class="body small">${esc(fmtDay(selected))}${selected === today ? " (today)" : ""}</div>
+${remote.error ? `<div class="err">${esc(remote.error)}</div>` : ""}
+${day.map(eventRow).join("") || `<div class="body small">no events</div>`}`;
 
-      let body = `<div class="daynav"><a class="btn" href="${esc(prevHref)}">&lt; prev</a> <a class="btn" href="${esc(nextHref)}">next &gt;</a></div>
-<div class="body small">${esc(fmtDay(ymd, tz))}${ymd === today ? " (today)" : ""}</div>`;
-      if (cal.error) body += `<div class="err">${esc(cal.error)}</div>`;
-      if (!cal.events.length && !cal.error) body += `<div class="body small">no events</div>`;
-      for (const e of cal.events) {
-        const dateQs = ymd === today ? "" : `?date=${encodeURIComponent(ymd)}`;
-        body += `<a class="row" href="/calendar/event/${encodeURIComponent(e.id)}${dateQs}">
-<span><b>${esc(e.start)}</b> ${esc(e.title)}</span>
-<span class="small">${esc(e.startRaw)}</span></a>`;
-      }
       return c.send({
         title: "calendar",
         body,
-        actions: [["refresh", refreshHref]],
-        css: ".daynav{padding:6px 10px;}.daynav .btn{margin-right:6px;}",
+        actions: [
+          ["new", `/calendar/new?date=${selected}`],
+          ["agenda", "/calendar/agenda"],
+          ["today", "/calendar"],
+          ["refresh", `/calendar?date=${selected}&refresh=1`],
+        ],
+        css: gridCss(),
+      });
+    },
+  },
+  {
+    method: "GET",
+    pattern: "/calendar/agenda",
+    fn: async (c) => {
+      const today = localYmd(new Date(), zone());
+      const until = addDays(today, 90);
+      const remote = await google(today, until, false);
+      const events = [...localEvents(today, until), ...remote.events].sort(byTime).slice(0, 40);
+      let body = remote.error ? `<div class="err">${esc(remote.error)}</div>` : "";
+      let date = "";
+      for (const e of events) {
+        if (e.date !== date) {
+          date = e.date;
+          body += `<div class="body small">${esc(fmtDay(date))}</div>`;
+        }
+        body += eventRow(e);
+      }
+      if (!events.length) body += `<div class="body small">nothing in the next 90 days</div>`;
+      return c.send({ title: "agenda", body, actions: [["calendar", "/calendar"]] });
+    },
+  },
+  {
+    method: ["GET", "POST"],
+    pattern: "/calendar/new",
+    fn: async (c) => {
+      const requested = c.q.get("date");
+      const date = isYmd(requested) ? requested : localYmd(new Date(), zone());
+      let values = { title: "", date, time: "", description: "" };
+      let error = "";
+      if (c.method === "POST") {
+        ({ values, error } = await readForm(c));
+        if (!error) {
+          db.query("INSERT INTO events(title,description,date,time,created_at) VALUES(?,?,?,?,?)")
+            .run(values.title, values.description, values.date, values.time, Date.now());
+          return c.redirect(dayHref(values.date));
+        }
+      }
+      return c.send({
+        title: "new event",
+        body: eventForm(`/calendar/new?date=${date}`, values, error),
+        actions: [["calendar", dayHref(date)]],
+      });
+    },
+  },
+  {
+    method: ["GET", "POST"],
+    pattern: "/calendar/local/:id",
+    fn: async (c) => {
+      const event = getLocal(c.params[0]);
+      if (!event) return gone(c);
+      let values = event;
+      let error = "";
+      if (c.method === "POST") {
+        ({ values, error } = await readForm(c));
+        if (!error) {
+          db.query("UPDATE events SET title=?, description=?, date=?, time=? WHERE id=?")
+            .run(values.title, values.description, values.date, values.time, event.id);
+          return c.redirect(dayHref(values.date));
+        }
+      }
+      return c.send({
+        title: "edit event",
+        body: eventForm(`/calendar/local/${event.id}`, values, error),
+        actions: [["calendar", dayHref(event.date)], ["delete", `/calendar/local/${event.id}/delete`]],
+      });
+    },
+  },
+  {
+    method: ["GET", "POST"],
+    pattern: "/calendar/local/:id/delete",
+    fn: (c) => {
+      const event = getLocal(c.params[0]);
+      if (!event) return gone(c);
+      if (c.method === "POST") {
+        db.query("DELETE FROM events WHERE id=?").run(event.id);
+        return c.redirect(dayHref(event.date));
+      }
+      return c.send({
+        title: "delete event",
+        body: `<div class="body"><b>${esc(event.title)}</b></div>
+<div class="body small">${esc(fmtDay(event.date))} ${esc(event.time || "all day")}</div>
+<form method="post" action="/calendar/local/${event.id}/delete"><input type="submit" value="delete"></form>`,
+        actions: [["keep", `/calendar/local/${event.id}`]],
       });
     },
   },
@@ -139,30 +319,26 @@ export const routes = [
     method: "GET",
     pattern: "/calendar/event/:id",
     fn: async (c) => {
-      const id = c.params[0];
-      const weather = settings.get("weather");
-      const tz = weather.timezone || "Europe/Berlin";
-      const today = localYmd(tz);
+      const tz = zone();
       const requested = c.q.get("date");
-      const backDate = isYmd(requested) ? requested : today;
-      const backHref = backDate === today ? "/calendar" : `/calendar?date=${backDate}`;
-
+      const back = isYmd(requested) ? dayHref(requested) : "/calendar";
       let item;
       try {
-        item = await gcal(`/events/${encodeURIComponent(id)}`, {});
+        item = await gcal(`/events/${encodeURIComponent(c.params[0])}`, {});
       } catch (e) {
         return c.send({
           title: "calendar error",
           body: `<div class="err">${esc(String(e?.message || e))}</div>`,
-          actions: [["calendar", backHref]],
+          actions: [["calendar", back]],
         });
       }
+      const when = (v) => (v?.dateTime ? fmtClock(v.dateTime, tz) : "all day");
       const body = `
-<div class="body small">start ${esc(fmtEventTime(item, tz, "start"))} | end ${esc(fmtEventTime(item, tz, "end"))}</div>
+<div class="body small">start ${esc(when(item.start))} | end ${esc(when(item.end))}</div>
 <div class="body"><b>${esc(item.summary || "(no title)")}</b></div>
 ${item.location ? `<div class="panel">${esc(item.location)}</div>` : ""}
 ${item.description ? `<div class="panel"><pre>${esc(item.description)}</pre></div>` : ""}`;
-      return c.send({ title: "calendar", body, actions: [["calendar", backHref]] });
+      return c.send({ title: "calendar", body, actions: [["calendar", back]] });
     },
   },
 ];

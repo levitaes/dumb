@@ -1,4 +1,4 @@
-// server.js: basic checks for mail text, board comments, discord, login, pairing, notes, todos and settings.
+// server.js: basic checks for mail text, board comments, discord, login, pairing, notes, todos and settings and calendar.
 // start it with tests/run.sh, which provides a temporary app, data and database.
 import { Database } from "bun:sqlite";
 import { generateKeyPairSync, randomBytes, scryptSync, sign } from "node:crypto";
@@ -54,6 +54,19 @@ Object.assign(process.env, {
   DISCORD_API: "http://127.0.0.1:4010", DISCORD_BOT_TOKEN: "test", DISCORD_GUILD_ID: "77",
   DISCORD_PUBLIC_KEY: keys.publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("hex"),
 });
+
+// a stand in for google calendar: one timed event and one over two days
+Bun.serve({
+  port: 4011,
+  fetch(req) {
+    if (new URL(req.url).pathname === "/token") return Response.json({ access_token: "t", expires_in: 3600 });
+    return Response.json({ items: [
+      { id: "g1", summary: "dentist", start: { dateTime: "2030-03-05T09:00:00+01:00" }, end: { dateTime: "2030-03-05T10:00:00+01:00" } },
+      { id: "g2", summary: "trip", start: { date: "2030-03-10" }, end: { date: "2030-03-12" } },
+    ] });
+  },
+});
+Object.assign(process.env, { GOOGLE_API: "http://127.0.0.1:4011", GOOGLE_REFRESH_TOKEN: "test" });
 
 const child = Bun.spawn(["bun", "run", "/app/server.js"], { cwd: "/app", env: process.env, stdout: "inherit", stderr: "inherit" });
 
@@ -141,6 +154,33 @@ async function run() {
   await post(`/notes/${note.id}/delete`, {});
   check("delete keeps the row in the trash", db.query("SELECT deleted_at FROM notes WHERE id=?").get(note.id).deleted_at > 0);
   check("trashed note is hidden on the phone", (await get(`/notes/${note.id}`)).status === 302);
+
+  // calendar
+  const cal = async (path) => (await get(path)).text();
+  const events = () => db2.query("SELECT * FROM events").all();
+  const db2 = new Database("/data/dumb.db");
+  await post("/calendar/new", { title: " ", date: "2030-03-05", time: "", description: "" });
+  await post("/calendar/new", { title: "x", date: "2030-02-30", time: "", description: "" });
+  await post("/calendar/new", { title: "x", date: "2030-03-05", time: "25:00", description: "" });
+  check("invalid events are not saved", events().length === 0);
+  await post("/calendar/new", { title: "cake <b>", date: "2030-03-05", time: "930", description: "" });
+  const ev = events()[0];
+  check("an event is saved with a tidy time", ev?.time === "09:30");
+  let month = await cal("/calendar?date=2030-03-05");
+  check("the day shows own and google events", month.includes("cake &lt;b&gt;") && month.includes("dentist"));
+  check("the month starts on the right weekday", month.includes("<tr><td></td><td></td><td></td><td></td><td><a"));
+  check("days with events are marked", month.split("\u2022").length - 1 === 3);
+  check("a two day event shows on its last day", (await cal("/calendar?date=2030-03-11")).includes("trip"));
+  check("and not on the day after", !(await cal("/calendar?date=2030-03-12")).includes("trip</span>"));
+  await post(`/calendar/local/${ev.id}`, { title: "pie", date: "2030-03-06", time: "", description: "bring plates" });
+  month = await cal("/calendar?date=2030-03-06");
+  check("edit moves the event", month.includes("pie") && month.includes("bring plates") && month.includes("all day"));
+  await post("/calendar/new", { title: "soon", date: new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10), time: "", description: "" });
+  check("agenda lists coming events", (await cal("/calendar/agenda")).includes("soon"));
+  await get(`/calendar/local/${ev.id}/delete`);
+  check("opening the delete page keeps the event", events().length === 2);
+  await post(`/calendar/local/${ev.id}/delete`, {});
+  check("delete removes the event", events().length === 1);
 
   // settings
   const saved = () => JSON.parse(readFileSync("/data/settings.json", "utf8")).boards;
