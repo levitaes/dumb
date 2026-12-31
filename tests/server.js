@@ -186,6 +186,8 @@ async function run() {
   check("the chat is listed", (await (await get("/discord")).text()).includes("chat anna"));
   const page = await (await get(`/discord/${chat.id}`)).text();
   check("messages show with names and escaped text", page.includes("anna |") && page.includes("hi @bot &lt;b&gt;"));
+  const again = await (await get(`/discord/${chat.id}?r=1`)).text();
+  check("refresh always leads to a different address", page.includes(`/discord/${chat.id}?r=1#end`) && again.includes(`/discord/${chat.id}?r=0#end`));
   await post(`/discord/${chat.id}`, { text: "yo @everyone" });
   const sent = fake.messages[chat.id].at(-1);
   check("a reply is sent without pinging anyone", sent.content === "yo @everyone" && sent.allowed_mentions.parse.length === 0);

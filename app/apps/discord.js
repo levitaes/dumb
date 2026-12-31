@@ -43,10 +43,12 @@ export const routes = [
 <input type="submit" value="send">
 </form>`;
       const line = settings.get("ui").line;
+      // the address has to change, or the browser only jumps to #end without loading
+      const again = c.q.get("r") === "1" ? "0" : "1";
       return c.send({
         title: ch.name,
         body,
-        actions: [["chats", "/discord"], ["refresh", `/discord/${ch.id}#end`]],
+        actions: [["chats", "/discord"], ["refresh", `/discord/${ch.id}?r=${again}#end`]],
         css: `.msg{padding:7px 10px;border-bottom:1px solid ${line};}.mtext{white-space:pre-wrap;word-break:break-word;}`,
       });
     },
