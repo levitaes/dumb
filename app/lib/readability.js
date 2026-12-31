@@ -3,8 +3,7 @@
 // lxml; this is the same approach in plain js): parse the page, drop the
 // noise, score the remaining nodes like Mozilla's reader view (class hints,
 // comma counts, link density), then re-serialize the winning region as a
-// small safe html subset that dumb's page chrome styles. Jina's markdown
-// output goes through the same serializer so both engines look identical.
+// small safe html subset that dumb's page chrome styles.
 import { parseHtml, textOf } from "./domlite.js";
 import { esc } from "./page.js";
 
@@ -317,73 +316,4 @@ export function extractFromHtml(html, baseUrl) {
   }
   if (!nodes) nodes = [root];
   return { title, ...serializeBlocks(nodes, baseUrl) };
-}
-
-// ---- jina markdown flavor → the same serializer ----
-const MD_CUT = [
-  /\n#{1,4}\s*(Comments|Responses|Discussion)\b/i,
-  /\n\*\s*TAGS\b/i,
-  /\n#{1,4}\s*\[?RELATED ARTICLES\b/i,
-  /\n#{1,4}\s*\[?MORE FROM AUTHOR\b/i,
-  /\nWe use cookies on our website/i,
-  /\nPrivacy Overview\b/i,
-  /\n©\s*\d{4}\s+.*All rights reserved/i,
-  /\nWas this article helpful\??/i,
-  /\nShare this (article|post)\b/i,
-];
-
-const mdInline = (t) => {
-  let s = esc(t);
-  s = s.replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)[^)]*\)/g, '<img class="photo" src="$2" alt="$1">');
-  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)[^)]*\)/g, '<a href="$2">$1</a>');
-  s = s.replace(/(\*\*|__)(.*?)\1/g, "<b>$2</b>");
-  s = s.replace(/(^|[\s(])\*(?!\s)([^*\n]+?)\*(?=[\s.,;:!?)]|$)/g, "$1<i>$2</i>");
-  s = s.replace(/`([^`]+)`/g, "<i>$1</i>");
-  return s;
-};
-
-export function extractFromMarkdown(md, baseUrl) {
-  let s = String(md || "");
-  const h1 = /^#\s+[^\n]+/m.exec(s);
-  if (h1) s = s.slice(h1.index); // drop nav crumbs before the headline
-  for (const re of MD_CUT) {
-    const m = re.exec(s);
-    if (m) s = s.slice(0, m.index);
-  }
-
-  const root = { tag: "#root", attrs: {}, children: [], parent: null };
-  const raw = (tag, htmlStr) =>
-    root.children.push({ tag, attrs: {}, parent: null, children: [{ tag: "#raw", attrs: {}, parent: null, children: [htmlStr] }] });
-  let list = null;
-  let para = [];
-  const flushPara = () => { if (para.length) { raw("p", para.join("<br>")); para = []; } };
-  const flushList = () => { if (list && list.children.length) root.children.push(list); list = null; };
-
-  for (const rawLine of s.split("\n")) {
-    const stripped = rawLine.trim();
-    if (!stripped) { flushPara(); flushList(); continue; }
-    if (/^\[\s*\]\([^)]+\)$/.test(stripped)) continue; // empty checkbox links
-    if (/^\[[^\]]+\]\(https?:\/\/[^)]+\)$/.test(stripped)) continue; // bare link-only lines
-    if (/^\[(facebook|twitter|reddit|copy url|telegram|instagram|pinterest|linkedin|share|whatsapp|email)\]/i.test(stripped)) continue;
-    if (/^(advertisement|discover more|sponsored|subscribe now|sign up|newsletter)$/i.test(stripped)) continue;
-
-    const h = /^(#{1,6})\s+(.+)$/.exec(stripped);
-    if (h) { flushPara(); flushList(); raw(`h${Math.min(h[1].length, 6)}`, mdInline(h[2])); continue; }
-
-    const li = /^[-*]\s+(.+)$/.exec(stripped) || /^\d+[.)]\s+(.+)$/.exec(stripped);
-    if (li) {
-      flushPara();
-      if (!list) list = { tag: "ul", attrs: {}, parent: null, children: [] };
-      list.children.push({ tag: "li", attrs: {}, parent: null, children: [{ tag: "#raw", attrs: {}, parent: null, children: [mdInline(li[1])] }] });
-      continue;
-    }
-
-    if (/^>\s?/.test(stripped)) { flushPara(); flushList(); raw("blockquote", mdInline(stripped.replace(/^>\s?/, ""))); continue; }
-    if (/^\|[\s:|-]+\|$/.test(stripped)) continue; // table separators
-
-    para.push(mdInline(stripped));
-  }
-  flushPara();
-  flushList();
-  return serializeBlocks([root], baseUrl);
 }

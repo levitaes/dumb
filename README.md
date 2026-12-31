@@ -24,7 +24,7 @@ All credit to https://github.com/codefl0w/MiniOS for the inspiration.
 | discord | private chats on your own server, through a bot |
 | calendar | month view and agenda with your own events to add, edit and delete. every calendar ticked in google (through a refresh token) and public apple calendar links show alongside, read only |
 | news | three topics from google news rss, articles open in the reading mode |
-| surfer | search via duckduckgo lite, reading mode scores pages like a reader app and falls back to jina, past searches saved |
+| surfer | search via duckduckgo lite, reading mode scores pages like a reader app, past searches saved |
 | mistral | ai chat used as a search replacement, system prompt editable in settings |
 | games | trivia, mental math and blackjack, one screen per move, built for the d-pad |
 
@@ -140,9 +140,8 @@ a tree, nodes are scored like Mozilla's reader view (class hints, comma counts,
 link density), and the winning region is sanitized (ads, cookie banners,
 sidebars, popups and hidden nodes dropped) before it is re-serialized as a small
 html subset in the site theme: headings, paragraphs, lists, quotes, links and
-images. Pages that need js or sit behind a challenge go through r.jina.ai, html
-flavor first, markdown as the second try. Articles are cached in memory for
-30 minutes (READER_CACHE_TTL seconds, optional JINA_API_KEY). Wikipedia keeps
+images. Pages that need js or sit behind a challenge can not be read. Articles
+are cached in memory for 30 minutes (READER_CACHE_TTL seconds). Wikipedia keeps
 its sanctioned api path, google news links keep their decoder. News stays
 plain text on purpose; the structured rendering lives in surfer.
 

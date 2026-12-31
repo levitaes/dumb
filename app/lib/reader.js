@@ -1,11 +1,9 @@
 // reader.js: shared reading mode, now with MiniOS's approach
 // (github.com/codefl0w/MiniOS): fetch any page server-side, extract the
-// article with readability scoring, fall back to r.jina.ai for
-// js-rendered or challenge-protected pages (html flavor first, then
-// markdown), and hand the apps a sanitized structured html plus a
-// plain text version. Wikipedia keeps its sanctioned api path, google
-// news links keep their decoder. Articles are cached in memory.
-import { extractFromHtml, extractFromMarkdown } from "./readability.js";
+// article with readability scoring and hand the apps a sanitized structured
+// html plus a plain text version. Wikipedia keeps its sanctioned api path,
+// google news links keep their decoder. Articles are cached in memory.
+import { extractFromHtml } from "./readability.js";
 import { esc } from "./page.js";
 
 const BROWSER_UA =
@@ -16,7 +14,6 @@ const MAX_HTML = 2 * 1024 * 1024;
 const TTL = Number(process.env.READER_CACHE_TTL || 1800) * 1000;
 const CACHE_CAP = 50;
 const MIN_TEXT = 100; // a real article has at least this much text
-const JINA_KEY = process.env.JINA_API_KEY || "";
 
 const cache = new Map(); // url -> { ts, result }
 const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
@@ -59,42 +56,6 @@ async function fetchDirect(url) {
   const html = (await r.text()).slice(0, MAX_HTML);
   const out = extractFromHtml(html, r.url);
   return { ...out, finalUrl: r.url, host: hostOf(r.url) };
-}
-
-async function jina(url, asHtml) {
-  const headers = { "user-agent": "Mozilla/5.0" };
-  if (JINA_KEY) headers.Authorization = `Bearer ${JINA_KEY}`;
-  if (asHtml) headers["X-Return-Format"] = "html";
-  const r = await fetch(`https://r.jina.ai/${url}`, {
-    headers,
-    redirect: "follow",
-    signal: AbortSignal.timeout(20000),
-  });
-  if (!r.ok) throw new Error(`jina HTTP ${r.status}`);
-  return r.text();
-}
-
-// MiniOS's two-step jina fallback: html output through the same
-// readability pipeline, markdown output through the markdown serializer
-async function fetchViaJina(url) {
-  try {
-    const html = await jina(url, true);
-    if (html && !/just a moment/i.test(html)) {
-      const out = extractFromHtml(html, url);
-      if (textLen(out.text) >= MIN_TEXT) {
-        return { ...out, finalUrl: url, host: hostOf(url), engine: "jina html" };
-      }
-    }
-  } catch {}
-
-  const md = await jina(url, false);
-  let title = "";
-  const tm = /^Title:\s*(.+)$/m.exec(md);
-  if (tm) title = tm[1].trim();
-  const body = md.includes("Markdown Content:") ? md.split("Markdown Content:")[1] : md;
-  const out = extractFromMarkdown(body, url);
-  if (textLen(out.text) < 50) throw new Error("jina returned nothing readable");
-  return { ...out, title: title || out.title || "", finalUrl: url, host: hostOf(url), engine: "jina" };
 }
 
 // wikipedia scrapes trip its tls-fingerprint bot detection from
@@ -154,19 +115,8 @@ export async function fetchReadable(input) {
     lastErr = String(e?.message || e);
   }
 
-  // thin or empty extraction usually means js-rendered or protected,
-  // the same signal MiniOS uses to call jina
-  if (!result || textLen(result.text) < MIN_TEXT) {
-    try {
-      result = await fetchViaJina(url);
-    } catch (e) {
-      const msg = String(e?.message || e);
-      if (!result) lastErr = lastErr ? `${lastErr} | ${msg}` : msg;
-    }
-  }
-
   if (!result || (!result.text && !result.html)) {
-    throw new Error(lastErr || "article fetch failed");
+    throw new Error(lastErr || "nothing readable on this page");
   }
 
   const wrapped = {
