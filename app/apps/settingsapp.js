@@ -44,8 +44,21 @@ export const routes = [
         ["apps", "layout", "show or hide apps and change their order"],
         ["ui", "ui", "colors, font size, row height and home layout"],
         ["about", "about", "what this site is and who made it"],
-      ], [["logout", "/logout"]]);
+        ["logout", "logout", "sign this device out"],
+      ]);
     },
+  },
+  {
+    method: "GET",
+    pattern: "/settings/logout",
+    fn: (c) =>
+      c.send({
+        title: "logout",
+        body: `
+<div class="body small">do you really want to log out?</div>
+<a class="row" href="/logout"><b>yes, log out</b></a>`,
+        actions: ACTIONS,
+      }),
   },
   {
     method: "GET",
