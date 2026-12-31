@@ -32,7 +32,8 @@ Bun.serve({
     let m;
     if (path === "/users/@me") return Response.json({ id: "1" });
     if (path === "/guilds/77/roles") return Response.json([{ id: "77", permissions: fake.everyone }]);
-    if (path === "/guilds/77/channels" && req.method === "GET") return Response.json(fake.channels);
+    if (path === "/guilds/77/channels" && req.method === "GET")
+      return fake.limited ? Response.json({ retry_after: 20 }, { status: 429 }) : Response.json(fake.channels);
     if (path === "/guilds/77/channels") { const ch = { id: newId(), ...body }; fake.channels.push(ch); return Response.json(ch); }
     if ((m = path.match(/^\/channels\/(\d+)\/messages$/))) {
       const list = (fake.messages[m[1]] ||= []);
@@ -196,6 +197,15 @@ async function run() {
   const before = fake.calls.length;
   await post(`/discord/${signup.id}`, { text: "nope" });
   check("other channels can not be written to", !fake.calls.slice(before).some((c) => c.method === "POST"));
+
+  const asked = () => fake.calls.filter((c) => c.method === "GET" && c.path === "/guilds/77/channels").length;
+  const seen = asked();
+  await get(`/discord/${chat.id}`);
+  await get(`/discord/${chat.id}`);
+  check("reading a chat does not ask for the channel list again", asked() === seen);
+  fake.limited = true;
+  check("pages still load when discord says wait", (await (await get("/discord")).text()).includes("chat anna") && (await (await get(`/discord/${chat.id}`)).text()).includes("hi @bot"));
+  fake.limited = false;
 
   await post("/settings/discord", { action: "rename", channel: chat.id, name: "anna b" });
   check("a chat can be renamed", chats()[0].name === "anna b");

@@ -40,20 +40,40 @@ async function api(method, path, body) {
 
 let me = null;
 const botId = async () => (me ||= (await api("GET", "/users/@me")).id);
-const channels = () => api("GET", `/guilds/${GUILD}/channels`);
+
+// Discord allows only a few channel list requests a minute, so the list is kept
+// for a moment. when it still says wait, the last copy serves. maxAge 0 means
+// it must be current
+let cache = { at: 0, list: null };
+async function channels(maxAge = 15000) {
+  if (cache.list && Date.now() - cache.at < maxAge) return cache.list;
+  try {
+    cache = { at: Date.now(), list: await api("GET", `/guilds/${GUILD}/channels`) };
+  } catch (e) {
+    if (!cache.list || !maxAge) throw e;
+    console.log("discord channel list kept:", String(e.message || e));
+  }
+  return cache.list;
+}
+// what this site creates or renames shows at once
+const remember = (ch) => {
+  if (cache.list) cache.list = [...cache.list.filter((x) => x.id !== ch.id), ch];
+  return ch;
+};
 const isChat = (ch) => ch.type === 0 && String(ch.topic || "").startsWith(TOPIC);
 
 export const snowflakeTime = (id) => Number(BigInt(id) >> 22n) + 1420070400000;
 
 // newest first
-export async function listChats() {
+export async function listChats(maxAge) {
   const at = (ch) => BigInt(ch.last_message_id || ch.id);
-  return (await channels()).filter(isChat).sort((a, b) => (at(a) < at(b) ? 1 : -1));
+  return (await channels(maxAge)).filter(isChat).sort((a, b) => (at(a) < at(b) ? 1 : -1));
 }
 
 // only chats of this server can be read or written through the site
 export async function findChat(id) {
-  return (await listChats()).find((ch) => ch.id === id) || null;
+  const pick = (list) => list.find((ch) => ch.id === id);
+  return pick(await listChats(Infinity)) || pick(await listChats(5000)) || null;
 }
 
 const nameOf = (u) => u?.global_name || u?.username || "someone";
@@ -70,7 +90,7 @@ function textOfMessage(m, names) {
 
 // oldest first, ready to print
 export async function readChat(id, limit = 15) {
-  const [list, all, self] = await Promise.all([api("GET", `/channels/${id}/messages?limit=${limit}`), channels(), botId()]);
+  const [list, all, self] = await Promise.all([api("GET", `/channels/${id}/messages?limit=${limit}`), channels(Infinity), botId()]);
   const names = new Map(all.map((ch) => [ch.id, ch.name]));
   return list.reverse()
     .map((m) => ({
@@ -84,7 +104,7 @@ export async function readChat(id, limit = 15) {
 export const send = (id, content) =>
   api("POST", `/channels/${id}/messages`, { content: content.slice(0, 2000), allowed_mentions: { parse: [] } });
 
-export const renameChat = (id, name) => api("PATCH", `/channels/${id}`, { name: name.slice(0, 100) });
+export const renameChat = async (id, name) => remember(await api("PATCH", `/channels/${id}`, { name: name.slice(0, 100) }));
 
 const welcome = (cfg) => ({
   content: cfg.welcome.slice(0, 2000),
@@ -110,19 +130,19 @@ export async function setupServer() {
   await api("PATCH", `/guilds/${GUILD}`, { default_message_notifications: 0 });
 
   let cfg = settings.get("discord");
-  const have = new Set((await channels()).map((ch) => ch.id));
+  const have = new Set((await channels(0)).map((ch) => ch.id));
   if (!have.has(cfg.signup_id)) {
-    const ch = await api("POST", `/guilds/${GUILD}/channels`, {
+    const ch = remember(await api("POST", `/guilds/${GUILD}/channels`, {
       name: cfg.signup_name, type: 0,
       permission_overwrites: [overwrite(GUILD, 0, VIEW | HISTORY, READ_ONLY_DENY), overwrite(self, 1, TALK)],
-    });
+    }));
     cfg = settings.set("discord", { signup_id: ch.id, message_id: "" });
   }
   if (!have.has(cfg.category_id)) {
-    const ch = await api("POST", `/guilds/${GUILD}/channels`, {
+    const ch = remember(await api("POST", `/guilds/${GUILD}/channels`, {
       name: cfg.category_name, type: 4,
       permission_overwrites: [overwrite(GUILD, 0, 0n, VIEW), overwrite(self, 1, TALK)],
-    });
+    }));
     cfg = settings.set("discord", { category_id: ch.id });
   }
   await postWelcome(cfg);
@@ -152,19 +172,19 @@ export async function applySettings(next) {
 const opening = new Set();   // users whose chat is being made right now
 
 async function openChat(user, name) {
-  const all = await channels();
+  const all = await channels(0);
   const mine = all.find((ch) => isChat(ch) && ch.topic === TOPIC + user);
   if (mine) return `you already have a chat: <#${mine.id}>`;
 
   const cfg = settings.get("discord");
   const self = await botId();
   const room = cfg.category_id && all.filter((ch) => ch.parent_id === cfg.category_id).length < PER_CATEGORY;
-  const ch = await api("POST", `/guilds/${GUILD}/channels`, {
+  const ch = remember(await api("POST", `/guilds/${GUILD}/channels`, {
     name: cfg.chat_name.replaceAll("{name}", name).slice(0, 100), type: 0, topic: TOPIC + user,
     ...(room ? { parent_id: cfg.category_id } : {}),
     // set on the channel itself, so it stays private outside the category too
     permission_overwrites: [overwrite(GUILD, 0, 0n, VIEW), overwrite(user, 1, TALK), overwrite(self, 1, TALK)],
-  });
+  }));
   await api("POST", `/channels/${ch.id}/messages`, {
     content: `<@${user}> ${cfg.first_message}`.slice(0, 2000),
     allowed_mentions: { users: [user] },
