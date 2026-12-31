@@ -35,7 +35,7 @@ try {
 }
 
 const inboxCache = { ts: 0, rows: [], errors: [] };
-const messageCache = new Map(); // "acct:uid" -> { ts, msg }
+const messageCache = new Map(); // "acct:uid" -> { ts, uidvalidity, msg }
 const accountMeta = new Map(); // account name -> latest mailbox snapshot
 
 const mailCss = () => `.mailrow{display:flex;flex-direction:row;align-items:stretch;padding:0;overflow:hidden}
@@ -143,23 +143,21 @@ function hideMessage(acctName, uid) {
     rec.uids.push(String(uid));
     saveHidden();
   }
-  inboxCache.ts = 0;
   inboxCount.expire();
   messageCache.delete(`${acctName}:${uid}`);
   return true;
 }
 
 const inboxCount = later(async () => {
-  let total = 0;
-  for (const acct of accounts()) {
+  const totals = await Promise.all(accounts().map(async (acct) => {
     const imap = await openMailbox(acct);
     try {
-      total += (await searchUids(imap)).filter((uid) => !isHidden(acct.name, uid)).length;
+      return (await searchUids(imap)).filter((uid) => !isHidden(acct.name, uid)).length;
     } finally {
       imap.close();
     }
-  }
-  return total;
+  }));
+  return totals.reduce((sum, n) => sum + n, 0);
 });
 export const count = () => inboxCount();
 
@@ -185,7 +183,8 @@ async function fetchInbox(force) {
     errors.push("no mail accounts configured (MAIL_USERNAME / MAIL_PASSWORD)");
   }
 
-  for (const acct of accounts()) {
+  // the accounts are read at the same time, the slowest one sets the wait
+  await Promise.all(accounts().map(async (acct) => {
     let imap;
     try {
       imap = await openMailbox(acct);
@@ -195,11 +194,17 @@ async function fetchInbox(force) {
       accountMeta.set(acct.name, { mailbox, uidvalidity, uids: new Set(allUids) });
       const hiddenUids = syncHidden(acct, uidvalidity, allUids);
       const uids = allUids.filter((u) => !hiddenUids.has(u)).slice(-limit).reverse();
+      // forget mails that left this list, so the cache stays bounded
+      const wanted = new Set(uids.map((uid) => `${acct.name}:${uid}`));
+      for (const key of messageCache.keys()) {
+        if (key.startsWith(`${acct.name}:`) && !wanted.has(key)) messageCache.delete(key);
+      }
       for (const uid of uids) {
-        const raw = await fetchMessageRaw(imap, uid);
-        const msg = parseEmail(raw);
         const key = `${acct.name}:${uid}`;
-        messageCache.set(key, { ts: now, msg });
+        // a mail never changes under its uid, so it is downloaded only once
+        const known = messageCache.get(key);
+        const msg = known?.uidvalidity === uidvalidity ? known.msg : parseEmail(await fetchMessageRaw(imap, uid));
+        messageCache.set(key, { ts: now, uidvalidity, msg });
         rows.push({
           key,
           acct: acct.name,
@@ -215,7 +220,7 @@ async function fetchInbox(force) {
     } finally {
       try { imap?.close(); } catch {}
     }
-  }
+  }));
 
   rows.sort((a, b) => b.ts - a.ts);
   const result = { ts: now, rows, errors };
@@ -240,7 +245,7 @@ async function getMessage(key, force = false) {
   try {
     const raw = await fetchMessageRaw(imap, uid);
     const msg = parseEmail(raw);
-    messageCache.set(key, { ts: Date.now(), msg });
+    messageCache.set(key, { ts: Date.now(), uidvalidity: String(imap.uidvalidity ?? ""), msg });
     return msg;
   } finally {
     try { imap.close(); } catch {}
