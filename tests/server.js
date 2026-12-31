@@ -423,9 +423,24 @@ async function run() {
   await post("/settings/discord", { action: "rename", channel: chat.id, name: "anna b" });
   await get(`/discord/${chat.id}`);
   check("and stays read after the next message is opened", !(await fresh()).includes("Discord ("));
-
   const { unread } = await import("/app/lib/discord.js");
   check("unread messages are counted", (await unread({})) === 3 && (await unread({ [chat.id]: next })) === 1);
+
+  // counts shown next to apps
+  const { later } = await import("/app/lib/later.js");
+  let waitingCount = 2;
+  const counted = later(async () => waitingCount);
+  counted(); await Bun.sleep(10);
+  waitingCount = 0;
+  counted.expire(); await Bun.sleep(10);
+  check("an expired count is fresh on the next ask", counted() === 0);
+  const loads = [];
+  const slow = later(() => new Promise((done) => loads.push(done)));
+  slow();
+  slow.expire();
+  loads[0](2); await Bun.sleep(10);
+  loads[1]?.(0); await Bun.sleep(10);
+  check("a count that expired while loading is loaded again", slow() === 0);
 
   // logout and pairing
   await get("/logout");
