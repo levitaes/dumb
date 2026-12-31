@@ -183,7 +183,9 @@ async function run() {
   check("only they and the bot are let in", sees.join() === "5,1" && chat.permission_overwrites[0].id === "77");
 
   fake.messages[chat.id].push({ id: newId(), author: { id: "5", username: "anna" }, content: "hi <@1> <b>", mentions: [{ id: "1", username: "bot" }] });
-  check("the chat is listed", (await (await get("/discord")).text()).includes("chat anna"));
+  const listPage = await (await get("/discord")).text();
+  check("the chat is listed", listPage.includes("chat anna"));
+  check("the chat list can be refreshed", listPage.includes('<a href="/discord">refresh</a>'));
   const page = await (await get(`/discord/${chat.id}`)).text();
   check("messages show with names and escaped text", page.includes("anna |") && page.includes("hi @bot &lt;b&gt;"));
   const again = await (await get(`/discord/${chat.id}?r=1`)).text();

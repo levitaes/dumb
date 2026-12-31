@@ -24,7 +24,7 @@ export const routes = [
         body += `<a class="row" href="/discord/${esc(ch.id)}#end"><b>${esc(ch.name)}</b>
 <span class="small">${esc(when(snowflakeTime(ch.last_message_id || ch.id)))}</span></a>`;
       }
-      return c.send({ title: "discord", body });
+      return c.send({ title: "discord", body, actions: [["refresh", "/discord"]] });
     },
   },
   {
