@@ -55,18 +55,38 @@ Object.assign(process.env, {
   DISCORD_PUBLIC_KEY: keys.publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("hex"),
 });
 
-// a stand in for google calendar: one timed event and one over two days
+// a stand in for google calendar and a public apple calendar link
+const feed = ["BEGIN:VCALENDAR",
+  "BEGIN:VEVENT", "UID:a1", "SUMMARY:gym", "DTSTART;TZID=Europe/Berlin:20300326T170000", "DTEND;TZID=Europe/Berlin:20300326T180000",
+  "RRULE:FREQ=WEEKLY;UNTIL=20300423T215959Z", "EXDATE;TZID=Europe/Berlin:20300409T170000",
+  "BEGIN:VALARM", "DESCRIPTION:alarm text", "END:VALARM", "END:VEVENT",
+  "BEGIN:VEVENT", "UID:a1", "SUMMARY:gym moved", "RECURRENCE-ID;TZID=Europe/Berlin:20300416T170000",
+  "DTSTART;TZID=Europe/Berlin:20300417T190000", "DTEND;TZID=Europe/Berlin:20300417T200000", "END:VEVENT",
+  "BEGIN:VEVENT", "UID:a2", "SUMMARY:birth", " day\\, mum", "DTSTART;VALUE=DATE:19900420", "RRULE:FREQ=YEARLY", "END:VEVENT",
+  "BEGIN:VEVENT", "UID:a3", "SUMMARY:rent", "DTSTART;VALUE=DATE:20300125", "RRULE:FREQ=MONTHLY;BYDAY=-1FR;COUNT=4", "END:VEVENT",
+  "END:VCALENDAR"].join("\r\n");
 Bun.serve({
   port: 4011,
   fetch(req) {
-    if (new URL(req.url).pathname === "/token") return Response.json({ access_token: "t", expires_in: 3600 });
-    return Response.json({ items: [
+    const path = new URL(req.url).pathname;
+    if (path === "/token") return Response.json({ access_token: "t", expires_in: 3600 });
+    if (path === "/feed.ics") return new Response(feed);
+    if (path === "/calendar/v3/users/me/calendarList")
+      return Response.json({ items: [{ id: "main", selected: true }, { id: "uni", selected: true }, { id: "off" }] });
+    if (path === "/calendar/v3/calendars/main/events") return Response.json({ items: [
       { id: "g1", summary: "dentist", start: { dateTime: "2030-03-05T09:00:00+01:00" }, end: { dateTime: "2030-03-05T10:00:00+01:00" } },
       { id: "g2", summary: "trip", start: { date: "2030-03-10" }, end: { date: "2030-03-12" } },
     ] });
+    if (path === "/calendar/v3/calendars/uni/events") return Response.json({ items: [
+      { id: "u1", summary: "lecture", location: "room 1", start: { dateTime: "2030-05-07T10:00:00+02:00" }, end: { dateTime: "2030-05-07T12:00:00+02:00" } },
+    ] });
+    return Response.json({ items: [{ id: "x", summary: "hidden calendar", start: { date: "2030-05-07" } }] });
   },
 });
-Object.assign(process.env, { GOOGLE_API: "http://127.0.0.1:4011", GOOGLE_REFRESH_TOKEN: "test" });
+Object.assign(process.env, {
+  GOOGLE_API: "http://127.0.0.1:4011", GOOGLE_REFRESH_TOKEN: "test",
+  APPLE_CALENDAR_URLS: "http://127.0.0.1:4011/feed.ics",
+});
 
 const child = Bun.spawn(["bun", "run", "/app/server.js"], { cwd: "/app", env: process.env, stdout: "inherit", stderr: "inherit" });
 
@@ -169,7 +189,7 @@ async function run() {
   let month = await cal("/calendar?date=2030-03-05");
   check("the day shows own and google events", month.includes("cake &lt;b&gt;") && month.includes("dentist"));
   check("the month starts on the right weekday", month.includes("<tr><td></td><td></td><td></td><td></td><td><a"));
-  check("days with events are marked", month.split("\u2022").length - 1 === 3);
+  check("days with events are marked", month.split("\u2022").length - 1 === 5);
   check("a two day event shows on its last day", (await cal("/calendar?date=2030-03-11")).includes("trip"));
   check("and not on the day after", !(await cal("/calendar?date=2030-03-12")).includes("trip</span>"));
   await post(`/calendar/local/${ev.id}`, { title: "pie", date: "2030-03-06", time: "", description: "bring plates" });
@@ -181,6 +201,20 @@ async function run() {
   check("opening the delete page keeps the event", events().length === 2);
   await post(`/calendar/local/${ev.id}/delete`, {});
   check("delete removes the event", events().length === 1);
+
+  // other calendars
+  const day = (d) => cal(`/calendar?date=${d}`);
+  const may = await day("2030-05-07");
+  check("ticked google calendars show, others do not", may.includes("lecture") && !may.includes("hidden calendar"));
+  const link = may.match(/\/calendar\/event\/\w+\?date=2030-05-07/)?.[0];
+  check("an outside event opens", !!link && (await cal(link)).includes("room 1"));
+  check("a weekly repeat keeps its clock time over summer time", (await day("2030-04-02")).includes("<b>17:00</b> gym"));
+  check("a skipped date stays empty", !(await day("2030-04-09")).includes("gym</span>"));
+  check("a moved date moves", !(await day("2030-04-16")).includes("gym</span>") && (await day("2030-04-17")).includes("<b>19:00</b> gym moved"));
+  check("a repeat ends", !(await day("2030-04-30")).includes("gym</span>"));
+  check("yearly events and folded lines work", (await day("2030-04-20")).includes("birthday, mum"));
+  check("monthly repeats stop after their count", (await day("2030-04-26")).includes("rent") && !(await day("2030-05-31")).includes("rent"));
+  check("alarm text is not the description", !(await day("2030-04-02")).includes("alarm text"));
 
   // settings
   const saved = () => JSON.parse(readFileSync("/data/settings.json", "utf8")).boards;

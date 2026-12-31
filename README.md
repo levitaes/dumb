@@ -22,7 +22,7 @@ All credit to https://github.com/codefl0w/MiniOS for the inspiration.
 | maps | saved places, named train routes, turn by turn text via gdir.telae.net, static maps via geoapify |
 | mail | plain imap, read only, as many accounts as you put in the .env |
 | discord | private chats on your own server, through a bot |
-| calendar | month view and agenda with your own events to add, edit and delete. google calendar shows alongside, read only, through a refresh token |
+| calendar | month view and agenda with your own events to add, edit and delete. every calendar ticked in google (through a refresh token) and public apple calendar links show alongside, read only |
 | news | three topics from google news rss, articles open in the reading mode |
 | surfer | search via duckduckgo lite, reading mode scores pages like a reader app and falls back to jina, past searches saved |
 | mistral | ai chat used as a search replacement, system prompt editable in settings |
@@ -76,7 +76,8 @@ The code works for one device and dies after 30 minutes.
 | STUD_MAIL_USERNAME, STUD_MAIL_PASSWORD, STUD_MAIL_IMAP_HOST, STUD_MAIL_IMAP_PORT | second account, same pattern, leave empty to skip |
 | EXTRA_MAIL_USERNAME, EXTRA_MAIL_PASSWORD, EXTRA_MAIL_IMAP_HOST, EXTRA_MAIL_IMAP_PORT, EXTRA_MAIL_NAME | third account, host required, leave empty to skip |
 | GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN | calendar, needs the calendar.readonly scope |
-| GOOGLE_CALENDAR_ID | defaults to primary |
+| GOOGLE_CALENDAR_ID | used when the calendar list can not be read, defaults to primary |
+| APPLE_CALENDAR_URLS | public icloud calendar links, comma separated. anyone with a link can read that calendar |
 | DISCORD_BOT_TOKEN, DISCORD_PUBLIC_KEY, DISCORD_GUILD_ID | discord bot, see below |
 | GEOAPIFY_API_KEY | static maps, free tier is plenty |
 | MISTRAL_API_KEY, MISTRAL_MODEL | ai chat, the settings app can hold the key instead |

@@ -35,9 +35,7 @@ export function calendarId() {
 
 export async function gcal(path, params) {
   const at = await accessToken();
-  const url = new URL(
-    `${FAKE || "https://www.googleapis.com"}/calendar/v3/calendars/${encodeURIComponent(calendarId())}${path}`
-  );
+  const url = new URL(`${FAKE || "https://www.googleapis.com"}/calendar/v3${path}`);
   for (const [k, v] of Object.entries(params || {})) url.searchParams.set(k, v);
   const r = await fetch(url, {
     headers: { authorization: `Bearer ${at}` },

@@ -1,10 +1,11 @@
-// calendar.js: a month view of your own events plus google calendar.
+// calendar.js: a month view of your own events plus google and apple calendars.
 // Own events are stored in dumb's database and can be added, edited and
-// deleted here. Google events are read only and cached in memory per month.
+// deleted here. Google and apple events are read only and cached in memory.
 import { Database } from "bun:sqlite";
 import { esc } from "../lib/page.js";
 import { settings } from "../lib/settings.js";
-import { gcal, localMidnight } from "../lib/google.js";
+import { gcal, calendarId, localMidnight } from "../lib/google.js";
+import { icalEvents } from "../lib/ical.js";
 
 export const path = "/calendar";
 export const meta = { desc: "month view and events" };
@@ -16,8 +17,11 @@ db.exec(`CREATE TABLE IF NOT EXISTS events(
 db.exec("CREATE INDEX IF NOT EXISTS events_date ON events(date)");
 
 const useGoogle = !!process.env.GOOGLE_REFRESH_TOKEN;
+// public calendar links, comma separated. they are secrets, never show them.
+const feeds = (process.env.APPLE_CALENDAR_URLS || "").split(",")
+  .map((u) => u.trim().replace(/^webcal:/i, "https:")).filter(Boolean);
 const cache = new Map();
-const CACHE_MAX = 6;
+const CACHE_MAX = 12;
 
 const zone = () => settings.get("weather").timezone || "Europe/Berlin";
 
@@ -58,60 +62,101 @@ function fmtClock(value, tz) {
   return new Intl.DateTimeFormat("de-DE", { timeZone: tz, hour: "2-digit", minute: "2-digit" }).format(new Date(value));
 }
 
-// ---- google ----
+// ---- google and apple ----
 // one entry per day an event touches, limited to [from, to)
-function googleDays(item, tz, from, to) {
+function toDays(item, source, tz, from, to) {
   const allDay = !item.start?.dateTime;
-  let first, last, time = "";
+  let first, last, start = "all day", end = "all day";
   if (allDay) {
     if (!item.start?.date) return [];
     first = item.start.date;
     last = addDays(item.end?.date || addDays(first, 1), -1);
+    if (last < first) last = first;
   } else {
-    const start = new Date(item.start.dateTime);
-    const end = new Date(item.end?.dateTime || item.start.dateTime);
-    first = localYmd(start, tz);
-    last = localYmd(new Date(Math.max(start.getTime(), end.getTime() - 1)), tz);
-    time = fmtClock(start, tz);
+    const a = new Date(item.start.dateTime);
+    const b = new Date(item.end?.dateTime || item.start.dateTime);
+    first = localYmd(a, tz);
+    last = localYmd(new Date(Math.max(a.getTime(), b.getTime() - 1)), tz);
+    start = fmtClock(a, tz);
+    end = fmtClock(b, tz);
   }
+  const key = Bun.hash(`${source} ${item.id} ${item.start.dateTime || item.start.date}`).toString(36);
   const out = [];
   for (let d = first < from ? from : first; d <= last && d < to; d = addDays(d, 1)) {
     out.push({
+      key,
       date: d,
-      time: d === first ? time : "",
+      time: !allDay && d === first ? start : "",
+      start,
+      end,
       title: item.summary || "(no title)",
       description: item.description || "",
-      href: `/calendar/event/${encodeURIComponent(item.id)}?date=${d}`,
+      location: item.location || "",
+      href: `/calendar/event/${key}?date=${d}`,
     });
   }
   return out;
 }
 
-// events between two local days. results are cached, a failed request keeps
-// the last good copy and reports the error.
-async function google(from, to) {
-  if (!useGoogle) return { events: [], error: "" };
-  const tz = zone();
-  const key = `${from} ${to} ${tz}`;
+// a cached request. a failed one keeps the last good copy and reports why.
+async function cached(key, load) {
   const hit = cache.get(key);
   const ttl = (Number(settings.get("calendar").cache_ttl) || 600) * 1000;
-  if (hit && Date.now() - hit.ts < ttl) return { events: hit.events, error: "" };
+  if (hit && Date.now() - hit.ts < ttl) return { value: hit.value, error: "" };
   try {
-    const result = await gcal("/events", {
+    const value = await load();
+    cache.delete(key);
+    cache.set(key, { ts: Date.now(), value });
+    if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
+    return { value, error: "" };
+  } catch (e) {
+    return { value: hit?.value, error: String(e?.message || e) };
+  }
+}
+
+// every calendar ticked in google, including subscribed ones
+async function googleEvents(from, to, tz) {
+  const list = await cached("list", async () =>
+    ((await gcal("/users/me/calendarList", {})).items || []).filter((x) => x.selected).map((x) => x.id));
+  const ids = list.value?.length ? list.value : [calendarId()];
+  const results = await Promise.all(ids.map(async (id) => {
+    const r = await cached(`${id} ${from} ${to} ${tz}`, async () => (await gcal(`/calendars/${encodeURIComponent(id)}/events`, {
       timeMin: localMidnight(from, tz).toISOString(),
       timeMax: localMidnight(to, tz).toISOString(),
       singleEvents: "true",
       orderBy: "startTime",
       maxResults: 250,
-    });
-    const events = (result.items || []).flatMap((item) => googleDays(item, tz, from, to));
-    cache.delete(key);
-    cache.set(key, { ts: Date.now(), events });
-    if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
-    return { events, error: "" };
-  } catch (e) {
-    return { events: hit?.events || [], error: String(e?.message || e) };
-  }
+    })).items || []);
+    return { events: (r.value || []).flatMap((item) => toDays(item, id, tz, from, to)), error: r.error };
+  }));
+  return { events: results.flatMap((r) => r.events), error: list.error || results.find((r) => r.error)?.error || "" };
+}
+
+async function appleEvents(url, n, from, to, tz) {
+  const r = await cached(`apple ${n}`, async () => {
+    let res;
+    try { res = await fetch(url, { signal: AbortSignal.timeout(10000) }); }
+    catch { throw new Error("apple calendar: not reachable"); }
+    if (!res.ok) throw new Error(`apple calendar: HTTP ${res.status}`);
+    const text = await res.text();
+    if (text.length > 2_000_000 || !text.includes("BEGIN:VCALENDAR")) throw new Error("apple calendar: unusable feed");
+    return text;
+  });
+  const items = r.value ? icalEvents(r.value, tz, from, to) : [];
+  return { events: items.flatMap((item) => toDays(item, `apple ${n}`, tz, from, to)), error: r.error };
+}
+
+// events from other calendars between two local days
+async function external(from, to) {
+  const tz = zone();
+  const results = await Promise.all([
+    ...(useGoogle ? [googleEvents(from, to, tz)] : []),
+    ...feeds.map((url, n) => appleEvents(url, n, from, to, tz)),
+  ]);
+  // the same event can arrive through two calendars
+  const unique = new Map();
+  for (const e of results.flatMap((r) => r.events)) unique.set(`${e.date} ${e.time} ${e.title}`, e);
+  return { events: [...unique.values()], error: results.map((r) => r.error).filter(Boolean).join(", ") };
 }
 
 // ---- own events ----
@@ -203,7 +248,7 @@ export const routes = [
       const selected = isYmd(requested) ? requested : today;
       const from = addMonths(selected, 0);
       const to = addMonths(selected, 1);
-      const remote = await google(from, to);
+      const remote = await external(from, to);
       const events = [...localEvents(from, to), ...remote.events].sort(byTime);
       const marked = new Set(events.map((e) => e.date));
       // moving to the current month lands on today, any other on its first day
@@ -234,7 +279,7 @@ ${day.map(eventRow).join("") || `<div class="body small">no events</div>`}
     fn: async (c) => {
       const today = localYmd(new Date(), zone());
       const until = addDays(today, 90);
-      const remote = await google(today, until);
+      const remote = await external(today, until);
       const events = [...localEvents(today, until), ...remote.events].sort(byTime).slice(0, 40);
       let body = remote.error ? `<div class="err">${esc(remote.error)}</div>` : "";
       let date = "";
@@ -318,26 +363,17 @@ ${day.map(eventRow).join("") || `<div class="body small">no events</div>`}
     method: "GET",
     pattern: "/calendar/event/:id",
     fn: async (c) => {
-      const tz = zone();
       const requested = c.q.get("date");
-      const back = isYmd(requested) ? dayHref(requested) : "/calendar";
-      let item;
-      try {
-        item = await gcal(`/events/${encodeURIComponent(c.params[0])}`, {});
-      } catch (e) {
-        return c.send({
-          title: "calendar error",
-          body: `<div class="err">${esc(String(e?.message || e))}</div>`,
-          actions: [["calendar", back]],
-        });
-      }
-      const when = (v) => (v?.dateTime ? fmtClock(v.dateTime, tz) : "all day");
+      const date = isYmd(requested) ? requested : localYmd(new Date(), zone());
+      const { events } = await external(addMonths(date, 0), addMonths(date, 1));
+      const item = events.find((e) => e.key === c.params[0] && e.date === date);
+      if (!item) return c.redirect(dayHref(date));
       const body = `
-<div class="body small">start ${esc(when(item.start))} | end ${esc(when(item.end))}</div>
-<div class="body"><b>${esc(item.summary || "(no title)")}</b></div>
+<div class="body small">${esc(fmtDay(date))} | start ${esc(item.start)} | end ${esc(item.end)}</div>
+<div class="body"><b>${esc(item.title)}</b></div>
 ${item.location ? `<div class="panel">${esc(item.location)}</div>` : ""}
 ${item.description ? `<div class="panel"><pre>${esc(item.description)}</pre></div>` : ""}`;
-      return c.send({ title: "calendar", body, actions: [["calendar", back]] });
+      return c.send({ title: "calendar", body, actions: [["calendar", dayHref(date)]] });
     },
   },
 ];
