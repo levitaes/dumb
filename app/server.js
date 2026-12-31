@@ -108,7 +108,7 @@ async function loginPage(req, method) {
     auth.recordLoginFail(username);
     err = "invalid username or password";
   }
-  return page(null, { title: "login", body: loginFormHtml(err), noTop: true });
+  return page({ req }, { title: "login", body: loginFormHtml(err), noTop: true });
 }
 
 // ---- pairing pin: 4 digits generated on the server (newpin.sh),
@@ -143,7 +143,7 @@ async function pinPage(req, method) {
     auth.recordLoginFail("pin", 5, 10);
     err = "pin invalid, used or expired";
   }
-  return page(null, { title: "pair", body: pinFormHtml(err), noTop: true });
+  return page({ req }, { title: "pair", body: pinFormHtml(err), noTop: true });
 }
 
 
