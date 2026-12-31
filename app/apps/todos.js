@@ -52,7 +52,7 @@ function css() {
 .task form{padding:0;margin:0;}
 .task form.main{flex:1;}
 .task button{width:100%;min-height:${Number(ui.row_height) || 36}px;text-align:left;background:none;color:${ui.fg};font:inherit;border:0;padding:6px 10px;}
-.task .done{color:${ui.dim};text-decoration:line-through;}
+.task .done{color:${ui.dim};}
 .task a{display:flex;align-items:center;padding:0 14px;color:${ui.dim};}
 .tag{color:${ui.dim};font-size:0.79em;}`;
 }
@@ -140,8 +140,8 @@ export const routes = [
       return c.send({
         title: "delete task",
         body: `<div class="body"><b>${esc(t.name)}</b></div>
-<form method="post" action="/todos/${t.id}/delete${back === "/todos" ? "" : "?from=completed"}"><input type="submit" value="delete for good"></form>`,
-        actions: [["keep", back]],
+<form method="post" action="/todos/${t.id}/delete${back === "/todos" ? "" : "?from=completed"}"><input type="submit" value="delete"></form>`,
+        actions: [[back === "/todos" ? "tasks" : "completed", back]],
       });
     },
   },
