@@ -18,7 +18,7 @@ All credit to https://github.com/codefl0w/MiniOS for the inspiration.
 |-----|--------------|
 | weather | Open-Meteo, rain outlook and hourly list, orange for rain and special weather, details under nerd stats, cached to disk |
 | notes | reads and writes the sqlite file of my main dashboard project, so notes taken on the phone show up on the pc and back. without that file the app turns itself off |
-| todo | same dashboard sqlite file and todos table as notes: a tick list on the phone, new task is one field |
+| todo | same dashboard sqlite file and todos table as notes: tick, untick, add, restore and delete tasks |
 | maps | saved places, named train routes, directions via gdir.telae.net as a list of connections with countdown and changes, static maps via geoapify |
 | mail | plain imap, read only, as many accounts as you put in the .env |
 | discord | private chats on your own server, through a bot |
@@ -100,8 +100,8 @@ when you open them, so there are no notifications on the phone.
 The notes and todo apps talk to a sqlite file directly instead of running
 their own api. In my setup that file belongs to my main dashboard project,
 so notes and tasks taken on the phone show up on the pc and back. That
-dashboard is not part of this repo. On the phone todo is only a tick list:
-rows toggle `[ ]`/`[x]`, new task is one text field.
+dashboard is not part of this repo. On the phone rows toggle `[ ]`/`[x]`,
+`x` deletes for good and completed tasks can be restored.
 
 For everyone else there are two options.
 

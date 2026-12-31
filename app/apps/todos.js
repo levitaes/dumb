@@ -1,8 +1,6 @@
 // todos.js: the *shared* todo list app: reads and writes the main
-// dashboard's sqlite file directly, same as notes. The phone shows only the
-// pending list as plain names: tapping a row marks it done in den, which
-// gives it the ✓ there, and hides it from the phone immediately. The phone
-// ignores den's completed archive; archiving/purging is den's job.
+// dashboard's sqlite file directly, same as notes. den owns the table: every
+// write here is one den itself makes, and nothing is written while viewing.
 import { Database } from "bun:sqlite";
 import { readFileSync } from "node:fs";
 import { esc } from "../lib/page.js";
@@ -12,9 +10,10 @@ const DB_PATH = process.env.DASHBOARD_DB_PATH || "/dashboard/dashboard.db";
 
 const db = new Database(DB_PATH, { create: false });
 db.exec("PRAGMA journal_mode=WAL;");
+db.exec("PRAGMA busy_timeout=5000;");
 
 const cols = db.query("PRAGMA table_info(todos)").all().map((c) => c.name);
-for (const c of ["id", "username", "name", "done", "created_at"]) {
+for (const c of ["id", "username", "name", "done", "daily", "done_day", "completed_at", "pinned", "created_at"]) {
   if (!cols.includes(c)) throw new Error("todos table missing in dashboard db");
 }
 
@@ -24,53 +23,73 @@ const USER = process.env.NOTES_USER || Object.keys(config.users || {})[0] || "le
 export const path = "/todos";
 export const meta = { desc: "shared with dashboard" };
 
-const q = (sql, ...args) => db.query(sql).all(...args);
+const DAY = 86400000;
+const KEEP = 30 * DAY;
+// the same day number den uses for its midnight sweep
+const today = () => Math.floor(Date.now() / DAY);
 const getTodo = (id) => db.query("SELECT * FROM todos WHERE id=? AND username=?").get(id, USER);
 
-// the phone is agnostic to den's completed archive: only not-done, not
-// archived tasks are listed. pinned/daily/completed stay pc features.
-function allTodos() {
-  return q(
-    "SELECT id, name FROM todos WHERE username=? AND done=0 AND completed_at IS NULL ORDER BY created_at ASC, id ASC",
-    USER
-  );
+// den resets dailies and files away done tasks only when it is opened. show
+// the result here already, without writing it.
+function lists() {
+  const open = [], completed = [];
+  const rows = db.query("SELECT * FROM todos WHERE username=? ORDER BY pinned DESC, created_at ASC, id ASC").all(USER);
+  for (const t of rows) {
+    const old = !!t.done && (t.done_day == null || t.done_day < today());
+    if (t.completed_at) {
+      if (t.completed_at > Date.now() - KEEP) completed.push(t);
+    } else if (old && !t.daily) completed.push(t);
+    else open.push({ ...t, done: old ? 0 : t.done ? 1 : 0 });
+  }
+  open.sort((a, b) => a.done - b.done); // done ones sink, the rest keeps its order
+  completed.sort((a, b) => (b.completed_at || Date.now()) - (a.completed_at || Date.now()));
+  return { open, completed };
 }
 
-const todoRow = (t) => {
-  return `<form class="togglerow" method="post" action="/todos/${t.id}/done"><button class="row" type="submit"><b>${esc(t.name)}</b></button></form>`;
-};
+function css() {
+  const ui = settings.get("ui");
+  return `.task{display:flex;border-bottom:1px solid ${ui.line};}
+.task form{padding:0;margin:0;}
+.task form.main{flex:1;}
+.task button{width:100%;min-height:${Number(ui.row_height) || 36}px;text-align:left;background:none;color:${ui.fg};font:inherit;border:0;padding:6px 10px;}
+.task .done{color:${ui.dim};}
+.task a{display:flex;align-items:center;padding:0 14px;color:${ui.dim};}
+.tag{color:${ui.dim};font-size:0.79em;}`;
+}
+
+// one row: the task is a button that does the main thing, x deletes
+function row(t, action, fields, mark, back) {
+  const hidden = Object.entries(fields).map(([k, v]) => `<input type="hidden" name="${k}" value="${v}">`).join("");
+  return `<div class="task"><form class="main" method="post" action="/todos/${t.id}/${action}">${hidden}<button type="submit"${t.done ? ' class="done"' : ""}>${mark} ${t.pinned ? "* " : ""}${esc(t.name)}${t.daily ? ' <span class="tag">daily</span>' : ""}</button></form><a href="/todos/${t.id}/delete${back}">x</a></div>`;
+}
 
 export const routes = [
   {
     method: "GET",
     pattern: "/todos",
     fn: (c) => {
-      const list = allTodos();
-      let body = "";
-      if (!list.length) body += `<div class="body small">no tasks yet</div>`;
-      for (const t of list) body += todoRow(t);
-      const ui = settings.get("ui");
-      return c.send({
-        title: "todos",
-        body,
-        actions: [["new task", "/todos/new"]],
-        css: `form.togglerow{padding:0;margin:0;}button.row{width:100%;text-align:left;background:none;color:${ui.fg};font:inherit;cursor:pointer;border:0;border-bottom:1px solid ${ui.line};}`,
-      });
+      const { open, completed } = lists();
+      let body = open.map((t) => row(t, "toggle", { done: t.done ? 0 : 1 }, t.done ? "[x]" : "[ ]", "")).join("");
+      if (!open.length) body = `<div class="body small">no tasks</div>`;
+      body += `<form method="post" action="/todos/new">
+<label>new task</label><input type="text" name="name" value="">
+<label><input type="checkbox" name="daily" value="1"> daily</label>
+<input type="submit" value="add">
+</form>`;
+      if (completed.length) body += `<div class="body"><a class="btn" href="/todos/completed">completed (${completed.length})</a></div>`;
+      return c.send({ title: "todos", body, css: css() });
     },
   },
   {
     method: "GET",
-    pattern: "/todos/new",
+    pattern: "/todos/completed",
     fn: (c) => {
-      return c.send({
-        title: "new task",
-        body: `
-<form method="post" action="/todos/new">
-<label>task</label><input type="text" name="name" value="">
-<input type="submit" value="save">
-</form>`,
-        actions: [["tasks", "/todos"]],
-      });
+      const { completed } = lists();
+      const body = completed.length
+        ? `<div class="body small">select to restore. den removes these after 30 days.</div>` +
+          completed.map((t) => row(t, "restore", {}, "[x]", "?from=completed")).join("")
+        : `<div class="body small">nothing completed</div>`;
+      return c.send({ title: "completed", body, actions: [["tasks", "/todos"]], css: css() });
     },
   },
   {
@@ -78,24 +97,52 @@ export const routes = [
     pattern: "/todos/new",
     fn: async (c) => {
       const name = ((await c.f("name")) || "").trim().slice(0, 200);
-      if (!name) return c.redirect("/todos/new");
-      db.query("INSERT INTO todos(username,name,done,daily,done_day,completed_at,pinned,created_at) VALUES(?,?,0,0,NULL,NULL,0,?)")
-        .run(USER, name, Date.now());
+      if (!name) return c.redirect("/todos");
+      db.query("INSERT INTO todos(username,name,daily,created_at) VALUES(?,?,?,?)")
+        .run(USER, name, (await c.f("daily")) ? 1 : 0, Date.now());
       return c.redirect("/todos");
     },
   },
   {
-    // tapping a task completes it in den, done=1 is the ✓ there. dumb
-    // hides it right away because the list only shows done=0 rows. den's
-    // own day sweep may later move it to the pc completed archive.
+    // the page says which state it wants, so sending it twice changes nothing
     method: "POST",
-    pattern: "/todos/:id/done",
-    fn: (c) => {
-      const t = getTodo(c.params[0]);
-      if (!t) return c.redirect("/todos");
-      db.query("UPDATE todos SET done=1, done_day=?, completed_at=NULL WHERE id=? AND username=?")
-        .run(Math.floor(Date.now() / 86400000), t.id, USER);
+    pattern: "/todos/:id/toggle",
+    fn: async (c) => {
+      const want = await c.f("done");
+      if (want !== "0" && want !== "1") return c.redirect("/todos");
+      const done = Number(want);
+      db.query("UPDATE todos SET done=?, done_day=?, completed_at=NULL WHERE id=? AND username=?")
+        .run(done, done ? today() : null, c.params[0], USER);
       return c.redirect("/todos");
+    },
+  },
+  {
+    method: "POST",
+    pattern: "/todos/:id/restore",
+    fn: (c) => {
+      db.query("UPDATE todos SET done=0, done_day=NULL, completed_at=NULL WHERE id=? AND username=?")
+        .run(c.params[0], USER);
+      return c.redirect("/todos");
+    },
+  },
+  {
+    // deleting is permanent, as in den, so it asks first
+    method: ["GET", "POST"],
+    pattern: "/todos/:id/delete",
+    fn: (c) => {
+      const back = c.q.get("from") === "completed" ? "/todos/completed" : "/todos";
+      const t = getTodo(c.params[0]);
+      if (!t) return c.redirect(back);
+      if (c.method === "POST") {
+        db.query("DELETE FROM todos WHERE id=? AND username=?").run(t.id, USER);
+        return c.redirect(back);
+      }
+      return c.send({
+        title: "delete task",
+        body: `<div class="body"><b>${esc(t.name)}</b></div>
+<form method="post" action="/todos/${t.id}/delete${back === "/todos" ? "" : "?from=completed"}"><input type="submit" value="delete for good"></form>`,
+        actions: [["keep", back]],
+      });
     },
   },
 ];

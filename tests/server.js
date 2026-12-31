@@ -182,16 +182,44 @@ async function run() {
   check("home lists notes and todos", home.includes("/notes") && home.includes("/todos"));
 
   // todos
-  check("empty todo list has a message", (await (await get("/todos")).text()).includes("no tasks yet"));
+  const todos = async (path = "/todos") => (await get(path)).text();
+  const rowOf = (name) => db.query("SELECT * FROM todos WHERE name=?").get(name);
+  const dayNow = Math.floor(Date.now() / 86400000);
+  check("empty todo list has a message", (await todos()).includes("no tasks"));
   await post("/todos/new", { name: "   " });
   check("blank task is not saved", db.query("SELECT COUNT(*) n FROM todos").get().n === 0);
   await post("/todos/new", { name: "milk <b>" });
-  const todo = db.query("SELECT * FROM todos").get();
-  check("task is saved for the user", todo?.name === "milk <b>" && todo.username === "tester");
-  check("task name is escaped", (await (await get("/todos")).text()).includes("milk &lt;b&gt;"));
-  await post(`/todos/${todo.id}/done`, {});
-  check("done task is marked in the database", db.query("SELECT done FROM todos WHERE id=?").get(todo.id).done === 1);
-  check("done task leaves the phone list", !(await (await get("/todos")).text()).includes("milk"));
+  const milk = rowOf("milk <b>");
+  check("task is saved for the user", milk?.username === "tester" && milk.done === 0 && milk.daily === 0 && milk.pinned === 0);
+  check("task name is escaped", (await todos()).includes("milk &lt;b&gt;"));
+  await post(`/todos/${milk.id}/toggle`, { done: "1" });
+  await post(`/todos/${milk.id}/toggle`, { done: "1" });
+  check("ticking twice leaves it ticked", rowOf("milk <b>").done === 1 && rowOf("milk <b>").done_day === dayNow);
+  check("a done task stays on the list", (await todos()).includes("[x] milk"));
+  await post(`/todos/${milk.id}/toggle`, { done: "0" });
+  check("it can be unticked", rowOf("milk <b>").done === 0 && rowOf("milk <b>").done_day === null);
+  await post(`/todos/${milk.id}/toggle`, {});
+  check("a request without a state changes nothing", rowOf("milk <b>").done === 0);
+
+  await post("/todos/new", { name: "vitamins", daily: "1" });
+  db.query("UPDATE todos SET done=1, done_day=? WHERE name IN ('vitamins', 'milk <b>')").run(dayNow - 1);
+  const stored = JSON.stringify(db.query("SELECT * FROM todos").all());
+  const morning = await todos();
+  check("yesterday's daily shows as open again", morning.includes("[ ] vitamins"));
+  check("yesterday's done task moves to completed", !morning.includes("milk") && morning.includes("completed (1)"));
+  check("viewing writes nothing", JSON.stringify(db.query("SELECT * FROM todos").all()) === stored);
+  check("completed tasks are listed", (await todos("/todos/completed")).includes("milk"));
+  await post(`/todos/${milk.id}/restore`, {});
+  check("restore reopens it", rowOf("milk <b>").done === 0 && rowOf("milk <b>").completed_at === null);
+
+  await get(`/todos/${milk.id}/delete`);
+  check("opening the delete page keeps the task", !!rowOf("milk <b>"));
+  db.query("INSERT INTO todos(username,name,created_at) VALUES('other','not mine',1)").run();
+  await post(`/todos/${rowOf("not mine").id}/delete`, {});
+  await post(`/todos/${rowOf("not mine").id}/toggle`, { done: "1" });
+  check("another user's task can not be touched", rowOf("not mine")?.done === 0);
+  await post(`/todos/${milk.id}/delete`, {});
+  check("delete removes only that task", !rowOf("milk <b>") && !!rowOf("vitamins"));
 
   // notes
   await post("/notes/new", { title: "", body: "x", tags: "" });
