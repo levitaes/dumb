@@ -41,7 +41,7 @@ export const routes = [
     fn: (c) => {
       return menu(c, "settings", [
         ["app-settings", "app settings", "settings for individual apps"],
-        ["apps", "app layout", "show or hide apps and change their order"],
+        ["apps", "layout", "show or hide apps and change their order"],
         ["ui", "ui", "colors, font size, row height and home layout"],
         ["about", "about", "what this site is and who made it"],
       ], [["logout", "/logout"]]);
@@ -444,7 +444,7 @@ ${rows || '<div class="body small">no apps</div>'}
 <input type="submit" value="save">
 </form>`;
       return c.send({
-        title: "app layout",
+        title: "layout",
         body,
         actions: ACTIONS,
         css: ".appup{background:none;border:0;padding:0;margin:0;color:inherit;font:inherit;}.approw{flex-direction:row;justify-content:flex-start;}.approw input[type=checkbox]{margin-left:8px;}",

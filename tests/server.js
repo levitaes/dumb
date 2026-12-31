@@ -325,7 +325,7 @@ async function run() {
 
   // settings menu
   const main = await cal("/settings");
-  check("app pages are grouped", main.includes("/settings/app-settings") && main.includes("app layout") && !main.includes("/settings/weather"));
+  check("app pages are grouped", main.includes("/settings/app-settings") && main.includes('<b>layout</b>') && !main.includes("/settings/weather"));
   const grouped = await cal("/settings/app-settings");
   check("the group lists the app pages", ["weather", "news", "games", "maps", "mistral", "boards", "mail", "calendar", "discord"].every((n) => grouped.includes(`href="/settings/${n}"`)));
   check("an app page only leads back to settings", !(await cal("/settings/mail")).includes('href="/settings/app-settings"'));
