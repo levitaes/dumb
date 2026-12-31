@@ -1,9 +1,10 @@
-// server.js: basic checks for mail text, login, pairing, notes, todos and settings.
+// server.js: basic checks for mail text, board comments, login, pairing, notes, todos and settings.
 // start it with tests/run.sh, which provides a temporary app, data and database.
 import { Database } from "bun:sqlite";
 import { randomBytes, scryptSync } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { parseEmail } from "/app/lib/mime.js";
+import { parseComments } from "/app/lib/redlib.js";
 
 const BASE = "http://127.0.0.1:3000";
 let pass = 0, fail = 0;
@@ -49,6 +50,24 @@ async function run() {
   check("named entities are decoded", text("<p>It&rsquo;s &euro;5&zwnj; &amp;lt;</p>") === "It\u2019s \u20ac5 &lt;");
   check("a bare less than sign stays", text("<p>1 < 2</p>") === "1 < 2");
   check("a large style block does not crowd out the text", text(`<style>${".x{}".repeat(5000)}</style><p>Hello</p>`) === "Hello");
+
+  // board comments, from a page shaped like redlib's
+  const one = (author, text, replies = "") => `<div class="comment"><div class="comment_left"><p class="comment_score">7</p></div><details class="comment_right"><summary><a class="comment_author">u/${author}</a></summary><div class="comment_body "><div class="md"><p>${text}</p></div></div><blockquote class="replies">${replies}</blockquote></details></div>`;
+  const threads = [
+    one("AutoModerator", "rules"),
+    one("a", "first", one("b", "[removed]") + one("c", "best reply") + one("d", "second reply")),
+    one("e", "x".repeat(900)),
+    one("f", `hi <span class="md-spoiler-text">secret</span>`),
+    ...["g", "h", "i", "j"].map((n) => one(n, n)),
+  ];
+  const found = parseComments(`<div class="post"></div>${threads.map((t) => `<div class="thread">${t}</div>`).join("")}`);
+  check("five comments, bot notices skipped", found.map((m) => m.author).join() === "a,e,f,g,h");
+  check("only the first real reply is kept", found[0].reply?.text === "best reply" && found[1].reply === null);
+  check("long comments are cut", found[1].text.length === 401);
+  check("spoilers stay hidden", found[2].text === "hi (spoiler)");
+  let refused = false;
+  try { parseComments("<h1>checking your browser</h1>"); } catch { refused = true; }
+  check("a block page is an error, not an empty list", refused);
 
   // login
   let r = await get("/notes");

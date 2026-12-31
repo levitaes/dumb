@@ -1,9 +1,10 @@
 // boards.js - subreddit reader on Redlib's RSS feeds.
 // Cached per (sub, sort); posts open a plain detail page; the outbound
-// link and reddit comments are one d-pad click away.
+// link, the top comments and the original post are one d-pad click away.
 import { esc } from "../lib/page.js";
 import { settings } from "../lib/settings.js";
 import { parseRedditRss } from "../lib/atom.js";
+import { parseComments } from "../lib/redlib.js";
 import { fetchText, fetchBuf } from "../lib/web.js";
 
 export const path = "/boards";
@@ -88,6 +89,17 @@ async function findPost(sub, postId) {
   const feed = await getFeed(sub, "hot", true);
   return [feed, feed.entries.find((e) => e.id === postId)];
 }
+
+// reddit's own comment pages refuse servers, the redlib page has the same tree
+async function getComments(link) {
+  const html = await fetchText(`${instance()}${new URL(link).pathname}?sort=top`, {
+    ua: "dumb/0.1 personal feature-phone RSS reader", timeout: 15000,
+  });
+  return parseComments(html);
+}
+
+const commentHtml = (m) =>
+  `<div class="small">u/${esc(m.author)}${m.score ? " | " + esc(m.score) : ""}</div><div class="ctext">${esc(m.text)}</div>`;
 
 const fmtPublished = (iso) => {
   if (!iso) return "";
@@ -257,12 +269,45 @@ ${thumb}<span class="posttext"><b>${esc(e.title)}</b>
         body += `<div class="body"><a href="${esc(item.outbound)}">open link</a></div>`;
       }
       if (item.link) {
-        body += `<div class="body"><a href="${esc(item.link)}">reddit comments</a></div>`;
+        const comments = `/boards/${encodeURIComponent(canonical)}/${encodeURIComponent(item.id)}/comments`;
+        body += `<div class="body"><a class="btn" href="${esc(comments)}">show comments</a> <a class="btn" href="${esc(item.link)}">original post</a></div>`;
       }
       return c.send({
         title: `r/${canonical}`,
         body,
         nav: [["apps", "/"], ["back", `/boards/${encodeURIComponent(canonical)}`]],
+      });
+    },
+  },
+  {
+    method: "GET",
+    pattern: "/boards/:sub/:post/comments",
+    fn: async (c) => {
+      const canonical = lookup().get(c.params[0].toLowerCase());
+      if (!canonical) return c.redirect("/boards");
+      const [_feed, item] = await findPost(canonical, c.params[1]);
+      const back = `/boards/${encodeURIComponent(canonical)}${item ? "/" + encodeURIComponent(item.id) : ""}`;
+      let body = "";
+      if (!item?.link) {
+        body = `<div class="body small">post not found in cached feed.</div>`;
+      } else {
+        body = `<div class="body"><b>${esc(item.title)}</b></div>`;
+        try {
+          const list = await getComments(item.link);
+          if (!list.length) body += `<div class="body small">no comments</div>`;
+          for (const m of list) {
+            body += `<div class="comment">${commentHtml(m)}${m.reply ? `<div class="reply">${commentHtml(m.reply)}</div>` : ""}</div>`;
+          }
+        } catch (e) {
+          body += `<div class="err">${esc(String(e?.message || e))}</div>`;
+        }
+      }
+      const line = settings.get("ui").line;
+      return c.send({
+        title: `r/${canonical}`,
+        body,
+        actions: [["post", back]],
+        css: `.comment{padding:7px 10px;border-top:1px solid ${line};}.ctext{white-space:pre-wrap;word-break:break-word;}.reply{margin:6px 0 0 4px;padding-left:8px;border-left:2px solid ${line};}`,
       });
     },
   },
