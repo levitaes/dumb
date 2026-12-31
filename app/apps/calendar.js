@@ -214,13 +214,13 @@ export const routes = [
 ${grid(selected, today, marked)}
 <div class="body small">${esc(fmtDay(selected))}${selected === today ? " (today)" : ""}</div>
 ${remote.error ? `<div class="err">${esc(remote.error)}</div>` : ""}
-${day.map(eventRow).join("") || `<div class="body small">no events</div>`}`;
+${day.map(eventRow).join("") || `<div class="body small">no events</div>`}
+<div class="body"><a class="btn" href="/calendar/new?date=${selected}">+ new event</a></div>`;
 
       return c.send({
         title: "calendar",
         body,
         actions: [
-          ["new", `/calendar/new?date=${selected}`],
           ["agenda", "/calendar/agenda"],
           ["today", "/calendar"],
         ],
