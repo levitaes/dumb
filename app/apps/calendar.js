@@ -89,13 +89,13 @@ function googleDays(item, tz, from, to) {
 
 // events between two local days. results are cached, a failed request keeps
 // the last good copy and reports the error.
-async function google(from, to, force) {
+async function google(from, to) {
   if (!useGoogle) return { events: [], error: "" };
   const tz = zone();
   const key = `${from} ${to} ${tz}`;
   const hit = cache.get(key);
   const ttl = (Number(settings.get("calendar").cache_ttl) || 600) * 1000;
-  if (!force && hit && Date.now() - hit.ts < ttl) return { events: hit.events, error: "" };
+  if (hit && Date.now() - hit.ts < ttl) return { events: hit.events, error: "" };
   try {
     const result = await gcal("/events", {
       timeMin: localMidnight(from, tz).toISOString(),
@@ -138,8 +138,8 @@ function gridCss() {
 table.cal{width:100%;table-layout:fixed;border-collapse:collapse;text-align:center;border-bottom:1px solid ${ui.line};}
 .cal th{color:${ui.dim};font-size:0.79em;font-weight:normal;padding:2px 0;}
 .cal td{padding:0;border-top:1px solid ${ui.line};}
-.cal td a{display:block;padding:3px 0 1px;line-height:1.1;}
-.cal td i{display:block;font-style:normal;font-size:0.79em;line-height:1;color:${ui.accent};}
+.cal td a{display:block;padding:2px 0;line-height:1.2;}
+.cal td i{font-style:normal;font-size:0.79em;color:${ui.accent};}
 .cal td.today a{color:${ui.accent};font-weight:bold;}
 .cal td.sel{background:${ui.fg};}
 .cal td.sel a,.cal td.sel i{color:${ui.bg};}`;
@@ -152,7 +152,7 @@ function grid(selected, today, marked) {
   const cells = Array(lead).fill("<td></td>");
   for (let d = first; d < next; d = addDays(d, 1)) {
     const cls = [d === today ? "today" : "", d === selected ? "sel" : ""].filter(Boolean).join(" ");
-    cells.push(`<td${cls ? ` class="${cls}"` : ""}><a href="${dayHref(d)}">${Number(d.slice(8))}<i>${marked.has(d) ? "•" : "&nbsp;"}</i></a></td>`);
+    cells.push(`<td${cls ? ` class="${cls}"` : ""}><a href="${dayHref(d)}">${Number(d.slice(8))}${marked.has(d) ? "<i>•</i>" : ""}</a></td>`);
   }
   while (cells.length % 7) cells.push("<td></td>");
   let rows = "";
@@ -203,7 +203,7 @@ export const routes = [
       const selected = isYmd(requested) ? requested : today;
       const from = addMonths(selected, 0);
       const to = addMonths(selected, 1);
-      const remote = await google(from, to, c.q.get("refresh") === "1");
+      const remote = await google(from, to);
       const events = [...localEvents(from, to), ...remote.events].sort(byTime);
       const marked = new Set(events.map((e) => e.date));
       // moving to the current month lands on today, any other on its first day
@@ -223,7 +223,6 @@ ${day.map(eventRow).join("") || `<div class="body small">no events</div>`}`;
           ["new", `/calendar/new?date=${selected}`],
           ["agenda", "/calendar/agenda"],
           ["today", "/calendar"],
-          ["refresh", `/calendar?date=${selected}&refresh=1`],
         ],
         css: gridCss(),
       });
@@ -235,7 +234,7 @@ ${day.map(eventRow).join("") || `<div class="body small">no events</div>`}`;
     fn: async (c) => {
       const today = localYmd(new Date(), zone());
       const until = addDays(today, 90);
-      const remote = await google(today, until, false);
+      const remote = await google(today, until);
       const events = [...localEvents(today, until), ...remote.events].sort(byTime).slice(0, 40);
       let body = remote.error ? `<div class="err">${esc(remote.error)}</div>` : "";
       let date = "";
