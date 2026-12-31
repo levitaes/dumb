@@ -38,10 +38,10 @@ const inboxCache = { ts: 0, rows: [], errors: [] };
 const messageCache = new Map(); // "acct:uid" -> { ts, msg }
 const accountMeta = new Map(); // account name -> latest mailbox snapshot
 
-const MAIL_CSS = `.mailrow{display:flex;flex-direction:row;justify-content:space-between;align-items:center;overflow:hidden}
-.mailrow a{display:block;float:left;width:78%;min-width:0}
-.mailrow .mhide{float:right;width:20%;margin:0;padding:0;text-align:right}
-.mailrow .mhide input[type=submit]{margin:0;padding:3px 6px;font-size:0.79em}`;
+const mailCss = () => `.mailrow{display:flex;flex-direction:row;align-items:stretch;padding:0;overflow:hidden}
+.mailrow a{display:block;flex:1;min-width:0;padding:7px 10px}
+.mailrow .mhide{display:flex;margin:0;padding:0}
+.mailrow .mhide button{margin:0;padding:0 14px;background:none;border:0;color:${settings.get("ui").dim};font:inherit}`;
 
 function accounts() {
   const list = [
@@ -264,13 +264,13 @@ export const routes = [
       for (const r of rows) {
         body += `<div class="row mailrow"><a href="/mail/msg/${esc(r.key)}"><b>${esc(r.from)}</b>
 <span class="small">${esc(r.subject)}</span>
-<span class="small">${esc(r.acct)} | ${esc(r.date)}</span></a><form class="mhide" method="post" action="/mail/hide"><input type="hidden" name="key" value="${esc(r.key)}"><input type="submit" value="hide"></form></div>`;
+<span class="small">${esc(r.acct)} | ${esc(r.date)}</span></a><form class="mhide" method="post" action="/mail/hide"><input type="hidden" name="key" value="${esc(r.key)}"><button type="submit">hide</button></form></div>`;
       }
       return c.send({
         title: "mail",
         body,
         actions: [["refresh", "/mail?refresh=1"]],
-        css: MAIL_CSS,
+        css: mailCss(),
       });
     },
   },
