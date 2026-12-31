@@ -19,7 +19,7 @@ All credit to https://github.com/codefl0w/MiniOS for the inspiration.
 | weather | Open-Meteo, rain outlook and hourly list, orange for rain and special weather, details under nerd stats, cached to disk |
 | notes | reads and writes the sqlite file of my main dashboard project, so notes taken on the phone show up on the pc and back. without that file the app turns itself off |
 | todo | same dashboard sqlite file and todos table as notes: a tick list on the phone, new task is one field |
-| maps | saved places, named train routes, turn by turn text via gdir.telae.net, static maps via geoapify |
+| maps | saved places, named train routes, directions via gdir.telae.net as a list of connections with countdown and changes, static maps via geoapify |
 | mail | plain imap, read only, as many accounts as you put in the .env |
 | discord | private chats on your own server, through a bot |
 | calendar | month view and agenda with your own events to add, edit and delete. every calendar ticked in google (through a refresh token) and public apple calendar links show alongside, read only |

@@ -106,6 +106,20 @@ Bun.serve({
 });
 process.env.WEATHER_API = "http://127.0.0.1:4012";
 
+// a stand in for gdir: one direct train, one with a tight change, one unknown
+const li = (head, text) => `<li><strong>${head}</strong> ${text}\n</li>`;
+const route = (title, items) => `<h2>${title} Darmstadt Hauptbahnhof, 64283 Darmstadt, Germany -> Frankfurt (Main) Hauptbahnhof, 60329 Frankfurt, Germany 27.9km</h2><ul>${items.join("")}</ul>`;
+const rides = [
+  route("3:05&#8239;PM-3:27&#8239;PM (T)", [li("2mins", "Walk to Darmstadt Hauptbahnhof 93m"),
+    li("3:07&#8239;PM-3:25&#8239;PM", "DARMSTADT HAUPTBAHNHOF board Re60 train towards Frankfurt (Main) Hbf alight at FRANKFURT (MAIN) HAUPTBAHNHOF")]),
+  route("11:41&#8239;PM-12:12&#8239;AM (T)", [
+    li("11:41&#8239;PM-11:52&#8239;PM", "DARMSTADT HAUPTBAHNHOF board Rb68 train towards Frankfurt alight at LANGEN BAHNHOF"),
+    li("11:56&#8239;PM-12:12&#8239;AM", "LANGEN BAHNHOF board S3 commuter train towards Bad Soden alight at FRANKFURT (MAIN) HAUPTBAHNHOF")]),
+  route("4:00&#8239;PM-4:30&#8239;PM (T)", [li("4:00&#8239;PM", "Hop on the S6 somehow")]),
+].join("");
+Bun.serve({ port: 4013, fetch: () => new Response(`<html><body>${rides}</body></html>`) });
+process.env.GDIR_URL = "http://127.0.0.1:4013/";
+
 const child = Bun.spawn(["bun", "run", "/app/server.js"], { cwd: "/app", env: process.env, stdout: "inherit", stderr: "inherit" });
 
 let sid = "";
@@ -243,6 +257,18 @@ async function run() {
   Object.assign(sky, { rain: [0, 5, 10], code: [1, 1, 1], temp: [5, 5, 5] });
   const calm = await cal("/weather/refresh");
   check("a dry forecast stays calm", calm.includes("no rain expected for 3h") && !calm.includes("panel hot\""));
+
+  // directions
+  const trip = "/maps/go?from=a&to=b&mode=transit";
+  const list = await cal(trip);
+  check("connections are listed with 24 hour times", list.includes("15:07 -> 15:25</b> 18 min") && list.includes("direct"));
+  check("train names are highlighted", list.includes('<span class="hot">RE60</span>') && list.includes('<span class="hot">S3</span>'));
+  check("an unknown route is shown as written", list.includes("Hop on the") && list.includes('<span class="hot">S6</span>'));
+  check("addresses are shortened", list.includes("Darmstadt Hbf -> Frankfurt (Main) Hbf"));
+  const picked = await cal(`${trip}&pick=${encodeURIComponent("23:41-00:12-RB68+S3")}`);
+  check("a tight change over midnight stands out", picked.includes('walk hot">change in Langen Bahnhof, 4 min'));
+  check("a missing connection falls back to the list", (await cal(`${trip}&pick=nope`)).includes("that connection is gone"));
+  check("no middle dots or arrow symbols", !/[\u00b7\u2192]/.test(list + picked));
 
   // settings
   const saved = () => JSON.parse(readFileSync("/data/settings.json", "utf8")).boards;

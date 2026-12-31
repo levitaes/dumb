@@ -11,6 +11,7 @@
 import { esc } from "../lib/page.js";
 import { settings } from "../lib/settings.js";
 import { qs, fetchBuf, fetchText } from "../lib/web.js";
+import { connection, clock, gap, place } from "../lib/transit.js";
 
 export const path = "/maps";
 export const meta = { desc: "directions" };
@@ -20,6 +21,11 @@ const FLAGS = ["rail", "train", "tram", "subway", "bus", "walking_substeps", "mu
 const TRAIN_FLAGS = ["train", "bus", "tram", "rail", "subway", "multiple_routes"];
 const MAP_CACHE = new Map();
 const MAP_TTL = 10 * 60 * 1000;
+// recent results, so opening a connection shows the same data as the list
+const PAGE_CACHE = new Map();
+const PAGE_TTL = 3 * 60 * 1000;
+// the tests point this at a local stand in
+const GDIR = process.env.GDIR_URL || "https://gdir.telae.net/gdir/";
 
 // ---- state (lives in the "maps" settings section) ----
 const state = () => settings.get("maps");
@@ -60,7 +66,7 @@ function gdirUrl(origin, destination, mode, country, flags = {}) {
     mode_of_travel: mode,
   });
   for (const f of FLAGS) if (flags[f] === "on") params.set(f, "on");
-  return "https://gdir.telae.net/gdir/?" + params.toString();
+  return `${GDIR}?${params.toString()}`;
 }
 
 // ---- gdir parsing ----
@@ -126,60 +132,135 @@ function parseGdir(html) {
   return { routes, notices, message };
 }
 
-function renderGdir(html, country, map = null) {
-  const { routes, notices, message } = parseGdir(html);
-  if (!routes.length) return `<div class="body">${esc(message)}</div>`;
-  let body = "";
+// ---- rendering ----
+// train names stand out wherever they appear
+const TRAINS = /\b((?:ICE|IC|EC|RE|RB|Re|Rb|Ice)\s?\d+|[SU]\d+)\b/g;
+const hotTrains = (escaped) => escaped.replace(TRAINS, (n) => `<span class="hot">${n.toUpperCase()}</span>`);
+const lineName = (r) => (r.train ? `<span class="hot">${esc(r.name)}</span>` : esc(r.name));
+
+function css() {
+  const ui = settings.get("ui");
+  return `.hot{color:${ui.accent};font-weight:bold;}.head{padding:2px 10px 6px;}
+.t{display:flex;padding:3px 10px;}.t b{width:4em;flex:none;}
+.leg{padding:1px 10px 1px calc(10px + 4em);}.walk{padding:3px 10px;}`;
+}
+
+// a route the reader does not understand, as gdir wrote it
+const plainRoute = (r) =>
+  `<div class="body"><b>${esc(r.title)}</b></div>` +
+  r.steps.map((s) => `<div class="row"><span>${s.head ? `<b>${esc(s.head)}</b> ` : ""}${hotTrains(esc(s.text))}</span></div>`).join("");
+
+const heading = (ends) =>
+  ends ? `<div class="head"><b>${esc(place(ends.from))} -> ${esc(place(ends.to))}</b></div>` : "";
+
+const spanText = (min) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`);
+
+function localMinutes() {
+  const tz = settings.get("weather").timezone || "Europe/Berlin";
+  const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    .format(new Date()).split(":").map(Number);
+  return h * 60 + m;
+}
+
+function renderList(routes, detailHref) {
+  const now = localMinutes();
+  let counted = false, body = "";
   for (const r of routes) {
-    body += `<div class="body"><b>${esc(r.title)}</b></div>`;
-    for (const s of r.steps) {
-      body += `<div class="row"><span>${s.head ? `<b>${esc(s.head)}</b> ` : ""}${esc(s.text)}</span></div>`;
+    const c = connection(r.steps);
+    if (!c) { body += plainRoute(r); continue; }
+    const wait = gap(now, c.leave);
+    let soon = "";
+    if (!counted && wait >= 0 && wait <= 120) {
+      counted = true;
+      soon = `, <span class="hot">${wait ? `leave in ${wait} min` : "leave now"}</span>`;
     }
-  }
-  if (notices) body += `<div class="body small">${esc(notices).replace(/\n/g, "<br>")}</div>`;
-  const ends = routes.map((r) => r.ends).find(Boolean);
-  if (ends) {
-    if (map?.data) {
-      body += `<img class="photo" src="data:image/jpeg;base64,${map.data}" alt="map">`;
-    } else if (map?.href) {
-      body += `<div class="body"><a class="btn" href="${esc(map.href)}">map</a></div>`;
-    }
-    if (map?.error) body += `<div class="err">${esc(map.error)}</div>`;
+    const changes = c.rides.length - 1;
+    body += `<a class="row" href="${esc(detailHref(c.key))}"><span><b>${clock(c.dep)} -> ${clock(c.arr)}</b> ${spanText((c.arr - c.dep + 1440) % 1440)}</span>
+<span class="small">${c.rides.map(lineName).join(" + ")}, ${changes ? `${changes} change${changes > 1 ? "s" : ""}` : "direct"}${soon}</span></a>`;
   }
   return body;
+}
+
+function renderConnection(c) {
+  const at = (min, where) => `<div class="t"><b>${clock(min)}</b><span>${esc(where)}</span></div>`;
+  let body = "", last = null, walked = 0;
+  for (const p of c.parts) {
+    if (p.walk !== undefined) {
+      body += `<div class="walk small">walk ${p.walk} min</div>`;
+      walked += p.walk;
+      continue;
+    }
+    if (last) {
+      const spare = gap(last.arr, p.dep) - walked;
+      body += `<div class="walk ${spare < 5 ? "hot" : "small"}">change in ${esc(last.to)}, ${spare} min</div>`;
+    }
+    body += at(p.dep, p.from) + `<div class="leg">${lineName(p)} -> ${esc(p.to)}</div>` + at(p.arr, p.to);
+    last = p;
+    walked = 0;
+  }
+  return body;
+}
+
+function mapPart(ends, map) {
+  if (!ends || !map) return "";
+  let out = "";
+  if (map.data) out += `<img class="photo" src="data:image/jpeg;base64,${map.data}" alt="map">`;
+  else if (map.href) out += `<div class="body"><a class="btn" href="${esc(map.href)}">map</a></div>`;
+  if (map.error) out += `<div class="err">${esc(map.error)}</div>`;
+  return out;
+}
+
+async function gdirPage(url, fresh) {
+  const hit = PAGE_CACHE.get(url);
+  if (!fresh && hit && Date.now() - hit.ts < PAGE_TTL) return hit.html;
+  const html = await fetchText(url, { timeout: 15000 });
+  PAGE_CACHE.delete(url);
+  PAGE_CACHE.set(url, { ts: Date.now(), html });
+  if (PAGE_CACHE.size > 10) PAGE_CACHE.delete(PAGE_CACHE.keys().next().value);
+  return html;
 }
 
 async function directionsPage(c, from, to, mode, flags) {
   const country = state().country;
   const url = gdirUrl(from, to, mode, country, flags);
+  const pick = c.q.get("pick");
+  const listParams = new URLSearchParams(c.q);
+  listParams.delete("pick");
+  listParams.delete("map");
+  const listHref = `/maps/go?${listParams}`;
+  const actions = [["maps", "/maps"]];
   let body;
   try {
-    const html = await fetchText(url, { timeout: 15000 });
-    let map = null;
-    if (c.q.get("map") === "1") {
-      const ends = parseGdir(html).routes.map((r) => r.ends).find(Boolean);
-      if (ends) {
+    const html = await gdirPage(url, !pick);
+    const { routes, notices, message } = parseGdir(html);
+    const ends = routes.map((r) => r.ends).find(Boolean);
+    const chosen = pick && routes.map((r) => connection(r.steps)).find((x) => x?.key === pick);
+    if (chosen) {
+      actions.push(["back", listHref]);
+      body = heading(ends) + renderConnection(chosen);
+    } else if (!routes.length) {
+      body = `<div class="body">${esc(message)}</div>`;
+    } else {
+      let map = null;
+      if (c.q.get("map") !== "1") map = { href: `${listHref}&map=1` };
+      else if (ends) {
         try {
-          const buf = await getStaticMap(ends.from, ends.to, country);
-          map = { data: buf.toString("base64") };
+          map = { data: (await getStaticMap(ends.from, ends.to, country)).toString("base64") };
         } catch (e) {
           map = { error: `map unavailable: ${String(e?.message || e)}` };
         }
       }
-    } else {
-      const params = new URLSearchParams(c.q);
-      params.set("map", "1");
-      map = { href: `/maps/go?${params.toString()}` };
+      body = (pick ? `<div class="body small">that connection is gone, here are the current ones</div>` : "") +
+        heading(ends) +
+        renderList(routes, (key) => `${listHref}&pick=${encodeURIComponent(key)}`) +
+        mapPart(ends, map) +
+        `<div class="body small"><a href="${esc(url)}">open in gdir</a></div>` +
+        (notices ? `<div class="body small">${esc(notices.replace(/[\u2013\u2014]/g, "-").replace(/\u00a9/g, "(c)")).replace(/\n/g, "<br>")}</div>` : "");
     }
-    body = renderGdir(html, country, map);
   } catch (e) {
     body = `<div class="err">${esc(String(e?.message || e))}</div>`;
   }
-  return c.send({
-    title: "directions",
-    body,
-    actions: [["maps", "/maps"], ["gdir", url]],
-  });
+  return c.send({ title: "directions", body, actions, css: css() });
 }
 
 // ---- pages ----
