@@ -195,7 +195,7 @@ async function run() {
   await post(`/todos/${milk.id}/toggle`, { done: "1" });
   await post(`/todos/${milk.id}/toggle`, { done: "1" });
   check("ticking twice leaves it ticked", rowOf("milk <b>").done === 1 && rowOf("milk <b>").done_day === dayNow);
-  check("a done task stays on the list", (await todos()).includes("[x] milk"));
+  check("a done task stays on the list", (await todos()).includes('class="done">milk'));
   await post(`/todos/${milk.id}/toggle`, { done: "0" });
   check("it can be unticked", rowOf("milk <b>").done === 0 && rowOf("milk <b>").done_day === null);
   await post(`/todos/${milk.id}/toggle`, {});
@@ -205,7 +205,7 @@ async function run() {
   db.query("UPDATE todos SET done=1, done_day=? WHERE name IN ('vitamins', 'milk <b>')").run(dayNow - 1);
   const stored = JSON.stringify(db.query("SELECT * FROM todos").all());
   const morning = await todos();
-  check("yesterday's daily shows as open again", morning.includes("[ ] vitamins"));
+  check("yesterday's daily shows as open again", morning.includes('<button type="submit">vitamins'));
   check("yesterday's done task moves to completed", !morning.includes("milk") && morning.includes("completed (1)"));
   check("viewing writes nothing", JSON.stringify(db.query("SELECT * FROM todos").all()) === stored);
   check("completed tasks are listed", (await todos("/todos/completed")).includes("milk"));

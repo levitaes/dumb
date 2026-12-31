@@ -100,7 +100,7 @@ when you open them, so there are no notifications on the phone.
 The notes and todo apps talk to a sqlite file directly instead of running
 their own api. In my setup that file belongs to my main dashboard project,
 so notes and tasks taken on the phone show up on the pc and back. That
-dashboard is not part of this repo. On the phone rows toggle `[ ]`/`[x]`,
+dashboard is not part of this repo. On the phone selecting a row ticks or unticks it,
 `x` deletes for good and completed tasks can be restored.
 
 For everyone else there are two options.

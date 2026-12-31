@@ -52,15 +52,15 @@ function css() {
 .task form{padding:0;margin:0;}
 .task form.main{flex:1;}
 .task button{width:100%;min-height:${Number(ui.row_height) || 36}px;text-align:left;background:none;color:${ui.fg};font:inherit;border:0;padding:6px 10px;}
-.task .done{color:${ui.dim};}
+.task .done{color:${ui.dim};text-decoration:line-through;}
 .task a{display:flex;align-items:center;padding:0 14px;color:${ui.dim};}
 .tag{color:${ui.dim};font-size:0.79em;}`;
 }
 
 // one row: the task is a button that does the main thing, x deletes
-function row(t, action, fields, mark, back) {
+function row(t, action, fields, back) {
   const hidden = Object.entries(fields).map(([k, v]) => `<input type="hidden" name="${k}" value="${v}">`).join("");
-  return `<div class="task"><form class="main" method="post" action="/todos/${t.id}/${action}">${hidden}<button type="submit"${t.done ? ' class="done"' : ""}>${mark} ${t.pinned ? "* " : ""}${esc(t.name)}${t.daily ? ' <span class="tag">daily</span>' : ""}</button></form><a href="/todos/${t.id}/delete${back}">x</a></div>`;
+  return `<div class="task"><form class="main" method="post" action="/todos/${t.id}/${action}">${hidden}<button type="submit"${t.done ? ' class="done"' : ""}>${t.pinned ? "* " : ""}${esc(t.name)}${t.daily ? ' <span class="tag">daily</span>' : ""}</button></form><a href="/todos/${t.id}/delete${back}">x</a></div>`;
 }
 
 export const routes = [
@@ -69,15 +69,15 @@ export const routes = [
     pattern: "/todos",
     fn: (c) => {
       const { open, completed } = lists();
-      let body = open.map((t) => row(t, "toggle", { done: t.done ? 0 : 1 }, t.done ? "[x]" : "[ ]", "")).join("");
+      let body = open.map((t) => row(t, "toggle", { done: t.done ? 0 : 1 }, "")).join("");
       if (!open.length) body = `<div class="body small">no tasks</div>`;
       body += `<form method="post" action="/todos/new">
 <label>new task</label><input type="text" name="name" value="">
 <label><input type="checkbox" name="daily" value="1"> daily</label>
 <input type="submit" value="add">
 </form>`;
-      if (completed.length) body += `<div class="body"><a class="btn" href="/todos/completed">completed (${completed.length})</a></div>`;
-      return c.send({ title: "todos", body, css: css() });
+      const actions = completed.length ? [[`completed (${completed.length})`, "/todos/completed"]] : [];
+      return c.send({ title: "todos", body, actions, css: css() });
     },
   },
   {
@@ -87,7 +87,7 @@ export const routes = [
       const { completed } = lists();
       const body = completed.length
         ? `<div class="body small">select to restore. den removes these after 30 days.</div>` +
-          completed.map((t) => row(t, "restore", {}, "[x]", "?from=completed")).join("")
+          completed.map((t) => row(t, "restore", {}, "?from=completed")).join("")
         : `<div class="body small">nothing completed</div>`;
       return c.send({ title: "completed", body, actions: [["tasks", "/todos"]], css: css() });
     },
