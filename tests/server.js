@@ -494,6 +494,8 @@ async function run() {
   const searching = (await get("/surfer/go?query=&tt9=TT9")).headers.get("location") || "";
   const searchText = await (await get(`${searching}&t=gdkm`)).text();
   check("the writer searches through surfer's own form", searchText.includes('<form method="get" action="/surfer/go"><input type="hidden" name="query" value="Hello"><input type="submit" value="search">'));
+  const unreadable = await (await get("/surfer/read?url=http://127.0.0.1:1/x")).text();
+  check("a page that can not be read links to the original", unreadable.includes('class="err"') && unreadable.includes('<a href="http://127.0.0.1:1/x">open raw</a>'));
   const foreign = await (await get("/tt9?to=//example.com&t=gdkm")).text();
   check("the editor only posts to this site", !foreign.includes("example.com"));
 

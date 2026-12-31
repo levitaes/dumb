@@ -181,7 +181,8 @@ export const routes = [
         return c.send({
           title: "read",
           body: `<div class="err">${esc(String(e?.message || e))}</div>`,
-          actions: [["surfer", "/surfer"]],
+          // the phone's own browser may get a page this server is refused
+          actions: [["surfer", "/surfer"], ["open raw", url]],
         });
       }
       const t = settings.get("ui");
