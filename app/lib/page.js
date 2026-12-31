@@ -18,7 +18,9 @@ export function redirect(to) {
 
 // the home screen as tiles, three to a row
 function homeGrid(apps) {
-  const { line, row_height } = settings.get("ui");
+  const { line, row_height, font_size } = settings.get("ui");
+  // padding rather than line height, which old phone browsers may ignore
+  const pad = Math.max(0, Math.round(((Number(row_height) || 36) - (Number(font_size) || 14) * 0.86 * 1.3) / 2));
   const cells = apps.map((a) => `<td><a href="${esc(a.url)}">${esc(a.name)}</a></td>`);
   while (cells.length % 3) cells.push("<td></td>");
   let rows = "";
@@ -27,7 +29,7 @@ function homeGrid(apps) {
     body: `<table class="apps-grid">${rows}</table>`,
     css: `.apps-grid{width:100%;table-layout:fixed;border-collapse:collapse;text-align:center;}
 .apps-grid td{border:1px solid ${line};padding:0;}
-.apps-grid a{display:block;font-weight:bold;font-size:0.86em;line-height:${(Number(row_height) || 36) * 2}px;}`,
+.apps-grid a{display:block;font-weight:bold;font-size:0.86em;padding:${pad}px 0;}`,
   };
 }
 
