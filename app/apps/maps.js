@@ -426,8 +426,11 @@ export const routes = [
         : trains
           ? Object.fromEntries(TRAIN_FLAGS.map((f) => [f, "on"]))
           : {};
-      ensurePlace(from);
-      ensurePlace(to);
+      // the train connections on the home screen are not new places
+      if (!trains) {
+        ensurePlace(from);
+        ensurePlace(to);
+      }
       return directionsPage(c, from, to, mode, flags);
     },
   },

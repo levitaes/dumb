@@ -270,6 +270,12 @@ async function run() {
   check("a missing connection falls back to the list", (await cal(`${trip}&pick=nope`)).includes("that connection is gone"));
   check("no middle dots or arrow symbols", !/[\u00b7\u2192]/.test(list + picked));
 
+  const places = async () => (await cal("/maps/places"));
+  await get("/maps/go?from=homestop&to=workstop&mode=transit&trains=1");
+  check("home train connections do not save places", !(await places()).includes("homestop"));
+  await get("/maps/go?from=cafe&to=park&mode=transit");
+  check("a typed trip still saves them", (await places()).includes("cafe"));
+
   // settings
   const saved = () => JSON.parse(readFileSync("/data/settings.json", "utf8")).boards;
   await post("/settings/boards", { subreddits: "r/one\ntwo", default_sort: "new", instance: "https://example.com/" });
