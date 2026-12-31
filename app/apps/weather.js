@@ -208,7 +208,7 @@ function render(c, w) {
 <div class="${rain.hot ? "panel hot" : "line dim"}">${esc(rain.text)}</div>
 ${special.length ? `<div class="panel hot">${esc(special.join(" | "))}</div>` : ""}
 <table class="hours">${rows}</table>
-<a class="row" href="/weather/nerd"><span class="small">nerd stats</span></a>`;
+<div class="body"><a class="btn" href="/weather/nerd">nerd stats</a></div>`;
 
   return c.send({ title: cur.location || "weather", body, actions: [["refresh", "/weather/refresh"]], css: css() });
 }
