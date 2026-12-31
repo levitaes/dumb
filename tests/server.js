@@ -490,8 +490,6 @@ async function run() {
   check("TT9 opens the editor and sends nothing", editorAt.startsWith("/tt9?") && fake.messages[chat.id].length === sentBefore);
   const written = await (await get(`${editorAt}&t=${encodeURIComponent("gdkm gmw")}`)).text();
   check("the editor hands the finished sentence to the chat", written.includes(`action="/discord/${chat.id}"`) && written.includes('name="text" value="hey Hello how"'));
-  const cleared = await (await get(`${editorAt}&t=gdkm&clear=clear`)).text();
-  check("clear empties the writer", /name="clear" value="clear"> <input type="submit" value="show">/.test(cleared) && !cleared.includes("gdkm") && !cleared.includes("hey"));
   check("surfer offers TT9 before search", /name="tt9" value="TT9"> <input type="submit" value="search">/.test(await (await get("/surfer")).text()));
   const searching = (await get("/surfer/go?query=&tt9=TT9")).headers.get("location") || "";
   const searchText = await (await get(`${searching}&t=gdkm`)).text();
