@@ -458,6 +458,13 @@ async function run() {
   const opened = await room(`?img=${pic}`);
   check("an opened picture shows small in its message", opened.includes("format=jpeg&amp;quality=low&amp;width=220&amp;height=165") && opened.includes(`href="/discord/${chat.id}#m${picMessage}"><img`));
 
+  // a new message is on the home screen at the first look
+  const newest = newId();
+  fake.messages[chat.id].push({ id: newest, author: { id: "5", username: "anna" }, content: "new" });
+  chats()[0].last_message_id = newest;
+  await post("/settings/discord", { action: "setup" });
+  check("home looks for new messages when opened", (await cal("/")).includes("Discord ("));
+
   // writing with T9
   const sentBefore = fake.messages[chat.id].length;
   check("the chat offers TT9 before send", /name="tt9" value="TT9"> <input type="submit" value="send">/.test(await room()));

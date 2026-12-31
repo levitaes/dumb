@@ -71,7 +71,7 @@ export async function listChats(maxAge) {
 }
 
 export async function unread(seen) {
-  const [chats, self] = await Promise.all([listChats(60000), botId()]);
+  const [chats, self] = await Promise.all([listChats(5000), botId()]);
   let total = 0;
   for (const ch of chats) {
     const last = BigInt(seen[ch.id] || 0);

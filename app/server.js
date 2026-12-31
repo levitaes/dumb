@@ -188,13 +188,13 @@ function notFound(c) {
   );
 }
 
-function homePage(c) {
-  const apps = enabledApps().map((a) => ({
+async function homePage(c) {
+  const apps = await Promise.all(enabledApps().map(async (a) => ({
     name: a.name,
     desc: a.mod.meta?.desc || "",
     url: a.mod.path || "/",
-    count: a.mod.count?.() || 0,
-  }));
+    count: (await a.mod.count?.()) || 0,
+  })));
   return page(c, { title: "apps", ...homeScreen(apps), noTop: true });
 }
 

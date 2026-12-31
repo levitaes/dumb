@@ -17,7 +17,8 @@ const SEEN_PATH = "/data/discord-seen.json";
 let seen = {};
 try { seen = JSON.parse(readFileSync(SEEN_PATH, "utf8")); } catch {}
 const unreadCount = later(() => unread(seen));
-export const count = () => unreadCount();
+// discord sends nothing on its own, so opening the home screen looks it up
+export const count = () => unreadCount.fresh();
 
 function markSeen(channel, message) {
   if (!message || seen[channel] === message) return;
