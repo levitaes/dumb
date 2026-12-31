@@ -304,6 +304,15 @@ async function run() {
   await get("/maps/go?from=cafe&to=park&mode=transit");
   check("a typed trip still saves them", (await places()).includes("cafe"));
 
+  // home layout
+  const ui = { bg: "#000000", fg: "#e8e8e8", dim: "#6b6b6b", accent: "#af5f00", line: "#1c1c1c", font_size: "14", row_height: "36" };
+  check("home is a list by default", !(await cal("/")).includes("apps-grid"));
+  await post("/settings/ui", { ...ui, home: "grid" });
+  const tiles = await cal("/");
+  check("home can be a grid", tiles.includes("apps-grid") && tiles.includes('<a href="/todos">Todo</a>'));
+  await post("/settings/ui", { ...ui, home: "list" });
+  check("and a list again", !(await cal("/")).includes("apps-grid"));
+
   // settings
   const saved = () => JSON.parse(readFileSync("/data/settings.json", "utf8")).boards;
   await post("/settings/boards", { subreddits: "r/one\ntwo", default_sort: "new", instance: "https://example.com/" });

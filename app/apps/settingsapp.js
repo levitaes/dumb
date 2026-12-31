@@ -43,7 +43,7 @@ export const routes = [
         ["calendar", "how long calendar events stay cached"],
         ...(discord.configured ? [["discord", "server setup, names and the bot profile"]] : []),
         ["apps", "show or hide apps and change their order"],
-        ["ui", "colors, font size and row height"],
+        ["ui", "colors, font size, row height and home layout"],
         ["about", "what this site is and who made it"],
       ];
       let body = "";
@@ -450,7 +450,7 @@ ${rows || '<div class="body small">no apps</div>'}
       if (c.method === "POST") {
         await saveFrom(c, "ui", {
           bg: "str", fg: "str", dim: "str", accent: "str", line: "str",
-          font_size: "num", row_height: "num",
+          font_size: "num", row_height: "num", home: "str",
         });
         return c.redirect("/settings/ui");
       }
@@ -464,6 +464,7 @@ ${field("accent", text("accent", ui.accent))}
 ${field("lines", text("line", ui.line))}
 ${field("font size", text("font_size", ui.font_size, "number"))}
 ${field("row height", text("row_height", ui.row_height, "number"))}
+${field("home screen", select("home", ["list", "grid"], ui.home))}
 <input type="submit" value="save">
 </form>`;
       return c.send({ title: "ui", body, actions: ACTIONS });

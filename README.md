@@ -146,6 +146,6 @@ plain text on purpose; the structured rendering lives in surfer.
 
 Theme colors, font size, which apps show and in what order, which games
 are on, weather location, train routes, mail and calendar cache, the mistral
-system prompt.
+system prompt, home screen as a list or a grid.
 All in the settings app, stored in data/settings.json. Nothing secret goes
 in there, keys live in the .env.

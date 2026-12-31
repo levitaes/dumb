@@ -193,8 +193,7 @@ function homePage(c) {
     desc: a.mod.meta?.desc || "",
     url: a.mod.path || "/",
   }));
-  const body = homeScreen(apps);
-  return page(c, { title: "apps", body, noTop: true });
+  return page(c, { title: "apps", ...homeScreen(apps), noTop: true });
 }
 
 // ---- dispatch ----

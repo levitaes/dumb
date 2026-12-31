@@ -16,11 +16,28 @@ export function redirect(to) {
   });
 }
 
-// the home screen: a plain list of apps
+// the home screen as tiles, three to a row
+function homeGrid(apps) {
+  const { line, row_height } = settings.get("ui");
+  const cells = apps.map((a) => `<td><a href="${esc(a.url)}">${esc(a.name)}</a></td>`);
+  while (cells.length % 3) cells.push("<td></td>");
+  let rows = "";
+  for (let i = 0; i < cells.length; i += 3) rows += `<tr>${cells.slice(i, i + 3).join("")}</tr>`;
+  return {
+    body: `<table class="apps-grid">${rows}</table>`,
+    css: `.apps-grid{width:100%;table-layout:fixed;border-collapse:collapse;text-align:center;}
+.apps-grid td{border:1px solid ${line};padding:0;}
+.apps-grid a{display:block;font-weight:bold;font-size:0.86em;line-height:${(Number(row_height) || 36) * 2}px;}`,
+  };
+}
+
+// the home screen: a list of apps, or the grid chosen under settings > ui
 export function homeScreen(apps) {
-  return apps
+  if (settings.get("ui").home === "grid") return homeGrid(apps);
+  const body = apps
     .map((a) => `<a class="row" href="${esc(a.url)}"><b>${esc(a.name)}</b></a>`)
     .join("");
+  return { body, css: "" };
 }
 
 export function page(c, { title, body, nav = [], css = "", noTop = false, actions = [] }) {
