@@ -19,8 +19,10 @@ export const t9Open = (c, { to, field = "text", back = to, draft = "" }) =>
 export function t9Page(c) {
   const to = local(c.q.get("to")), back = local(c.q.get("back"));
   const field = c.q.get("f") || "text";
-  const draft = c.q.get("p") || "";
-  const typed = (c.q.get("t") || "").slice(0, 2000);
+  // clear starts over, including what came along from the box
+  const clear = c.q.has("clear");
+  const draft = (!clear && c.q.get("p")) || "";
+  const typed = ((!clear && c.q.get("t")) || "").slice(0, 2000);
   // chosen readings travel in the address as place.choice, so nothing is stored
   const picks = new Map((c.q.get("c") || "").split("_").filter(Boolean).map((x) => x.split(".").map(Number)));
   const out = typed ? decode(typed, picks) : null;
@@ -51,7 +53,7 @@ export function t9Page(c) {
     if (text) body += `<form method="post" action="${esc(to)}">${hidden(field, text)}<input type="submit" value="send"></form>`;
     body += `<form method="get" action="${t9Path}">${hidden("to", to)}${hidden("f", field)}${hidden("back", back)}${hidden("p", draft)}
 <textarea name="t" rows="4">${esc(typed)}</textarea>
-<input type="submit" value="show">
+<input type="submit" name="clear" value="clear"> <input type="submit" value="show">
 </form>`;
   }
 
