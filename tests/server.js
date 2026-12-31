@@ -458,6 +458,17 @@ async function run() {
   const opened = await room(`?img=${pic}`);
   check("an opened picture shows small in its message", opened.includes("format=jpeg&amp;quality=low&amp;width=220&amp;height=165") && opened.includes(`href="/discord/${chat.id}#m${picMessage}"><img`));
 
+  // writing with T9
+  const sentBefore = fake.messages[chat.id].length;
+  check("the chat offers TT9 before send", /name="tt9" value="TT9"> <input type="submit" value="send">/.test(await room()));
+  const opening = await post(`/discord/${chat.id}`, { text: "hey", tt9: "TT9" });
+  const editorAt = opening.headers.get("location") || "";
+  check("TT9 opens the editor and sends nothing", editorAt.startsWith("/tt9?") && fake.messages[chat.id].length === sentBefore);
+  const written = await (await get(`${editorAt}&t=${encodeURIComponent("gdkm gmw")}`)).text();
+  check("the editor hands the finished sentence to the chat", written.includes(`action="/discord/${chat.id}"`) && written.includes('name="text" value="hey Hello how"'));
+  const foreign = await (await get("/tt9?to=//example.com&t=gdkm")).text();
+  check("the editor only posts to this site", !foreign.includes("example.com"));
+
   // counts shown next to apps
   const { later } = await import("/app/lib/later.js");
   let waitingCount = 2;

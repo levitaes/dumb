@@ -4,6 +4,7 @@ import { esc } from "../lib/page.js";
 import { later } from "../lib/later.js";
 import { settings } from "../lib/settings.js";
 import { fmtDate } from "../lib/web.js";
+import { t9Button, t9Open } from "../lib/t9/editor.js";
 import { configured, listChats, findChat, readChat, send, snowflakeTime, unread } from "../lib/discord.js";
 
 if (!configured) throw new Error("DISCORD_BOT_TOKEN, DISCORD_GUILD_ID or DISCORD_PUBLIC_KEY missing");
@@ -62,7 +63,7 @@ export const routes = [
       }
       body += `<form id="end" method="post" action="/discord/${esc(ch.id)}">
 <textarea name="text" rows="3"></textarea>
-<input type="submit" value="send">
+${t9Button()} <input type="submit" value="send">
 </form>`;
       const line = settings.get("ui").line;
       // the address has to change, or the browser only jumps to #end without loading
@@ -82,6 +83,7 @@ export const routes = [
       const ch = await findChat(c.params[0]);
       if (!ch) return gone(c);
       const text = (await c.f("text")).trim();
+      if (await c.f("tt9")) return t9Open(c, { to: `/discord/${ch.id}`, back: `/discord/${ch.id}#end`, draft: text });
       if (text) await send(ch.id, text);
       return c.redirect(`/discord/${ch.id}#end`);
     },

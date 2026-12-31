@@ -7,6 +7,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import { page, esc, redirect, homeScreen } from "./lib/page.js";
 import { settings } from "./lib/settings.js";
+import { t9Page, t9Path } from "./lib/t9/editor.js";
 import * as auth from "./lib/auth.js";
 import * as pairpin from "./lib/pairpin.js";
 import { toRe } from "./lib/web.js";
@@ -220,6 +221,9 @@ async function handle(req) {
   const c = makeCtx(req, url, method, user);
 
   if (path === "/" && method === "GET") return homePage(c);
+  if (path === t9Path && method === "GET") {
+    try { return t9Page(c); } catch (e) { return errorPage(c, e); }
+  }
 
   for (const app of enabledApps()) {
     for (const r of app.mod.routes) {

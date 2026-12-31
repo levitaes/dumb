@@ -146,6 +146,17 @@ flavor first, markdown as the second try. Articles are cached in memory for
 its sanctioned api path, google news links keep their decoder. News stays
 plain text on purpose; the structured rendering lives in surfer.
 
+## The T9 writer
+
+The TT9 button next to send in a discord chat opens a writer for keypad phones.
+Stay in Abc mode, press each key once per letter, then pick other readings word
+by word. English and German are recognised on their own. Other forms of the site
+can use the same page.
+
+The word lists in app/lib/t9 are taken unchanged from
+[FrequencyWords](https://github.com/hermitdave/FrequencyWords) by Hermit Dave and
+licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
 ## Settings
 
 Theme colors, font size, which apps show and in what order, which games

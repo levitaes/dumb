@@ -1,0 +1,3 @@
+Word lists en_50k.txt and de_50k.txt are taken unchanged from FrequencyWords by Hermit Dave.
+https://github.com/hermitdave/FrequencyWords
+Licensed under CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/
