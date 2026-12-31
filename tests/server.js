@@ -323,6 +323,13 @@ async function run() {
   await post("/calendar/new", { title: "now", date: today, time: "", description: "" });
   check("today's events are counted", (await home2()).includes("Calendar (1)"));
 
+  // settings menu
+  const main = await cal("/settings");
+  check("app pages are grouped", main.includes("/settings/app-settings") && main.includes("app layout") && !main.includes("/settings/weather"));
+  const grouped = await cal("/settings/app-settings");
+  check("the group lists the app pages", ["weather", "news", "games", "maps", "mistral", "boards", "mail", "calendar", "discord"].every((n) => grouped.includes(`href="/settings/${n}"`)));
+  check("an app page leads back to the group", (await cal("/settings/mail")).includes('href="/settings/app-settings"'));
+
   // settings
   const saved = () => JSON.parse(readFileSync("/data/settings.json", "utf8")).boards;
   await post("/settings/boards", { subreddits: "r/one\ntwo", default_sort: "new", instance: "https://example.com/" });

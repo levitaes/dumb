@@ -8,6 +8,7 @@ export const path = "/settings";
 export const meta = { desc: "configure this site" };
 
 const ACTIONS = [["settings", "/settings"]];
+const APP_ACTIONS = [...ACTIONS, ["app settings", "/settings/app-settings"]];
 
 const field = (label, control) => `<div class="field"><label>${esc(label)}</label>${control}</div>`;
 const text = (name, value, type = "text") =>
@@ -27,10 +28,29 @@ async function saveFrom(c, section, fields) {
   settings.set(section, patch);
 }
 
+// a list of settings pages: [address, name, description]
+function menu(c, title, entries, actions) {
+  const body = entries.map(([path, name, desc]) =>
+    `<a class="row" href="/settings/${path}"><b>${esc(name)}</b><span class="small">${esc(desc)}</span></a>`).join("");
+  return c.send({ title, body, actions });
+}
+
 export const routes = [
   {
     method: "GET",
     pattern: "/settings",
+    fn: (c) => {
+      return menu(c, "settings", [
+        ["app-settings", "app settings", "weather, mail, maps and the other apps"],
+        ["apps", "app layout", "show or hide apps and change their order"],
+        ["ui", "ui", "colors, font size, row height and home layout"],
+        ["about", "about", "what this site is and who made it"],
+      ], [["logout", "/logout"]]);
+    },
+  },
+  {
+    method: "GET",
+    pattern: "/settings/app-settings",
     fn: (c) => {
       const sections = [
         ["weather", "location, units and timezone for the forecast"],
@@ -42,19 +62,8 @@ export const routes = [
         ["mail", "messages per account and cache time"],
         ["calendar", "how long calendar events stay cached"],
         ...(discord.configured ? [["discord", "server setup, names and the bot profile"]] : []),
-        ["apps", "show or hide apps and change their order"],
-        ["ui", "colors, font size, row height and home layout"],
-        ["about", "what this site is and who made it"],
       ];
-      let body = "";
-      for (const [name, desc] of sections) {
-        body += `<a class="row" href="/settings/${name}"><b>${esc(name)}</b><span class="small">${esc(desc)}</span></a>`;
-      }
-      return c.send({
-        title: "settings",
-        body,
-        actions: [["logout", "/logout"]],
-      });
+      return menu(c, "app settings", sections.map(([name, desc]) => [name, name, desc]), ACTIONS);
     },
   },
   {
@@ -78,7 +87,7 @@ ${field("timezone (e.g. Europe/Berlin)", text("timezone", w.timezone))}
 ${field("unit", select("temperature_unit", ["celsius", "fahrenheit"], w.temperature_unit))}
 <input type="submit" value="save">
 </form>`;
-      return c.send({ title: "weather", body, actions: ACTIONS });
+      return c.send({ title: "weather", body, actions: APP_ACTIONS });
     },
   },
   {
@@ -124,7 +133,7 @@ ${field("nation (what the NATION topic covers)",
 <input type="submit" value="save">
 </form>
 <div class="body small">the other topics always use the us english edition.</div>`;
-      return c.send({ title: "news", body, actions: ACTIONS });
+      return c.send({ title: "news", body, actions: APP_ACTIONS });
     },
   },
   {
@@ -162,7 +171,7 @@ ${field("nation (what the NATION topic covers)",
 ${rows}
 <input type="submit" value="save">
 </form>`;
-      return c.send({ title: "games", body, actions: ACTIONS });
+      return c.send({ title: "games", body, actions: APP_ACTIONS });
     },
   },
   {
@@ -215,7 +224,7 @@ ${field("from", text("from", ""))}
 ${field("to", text("to", ""))}
 <input type="submit" value="add train">
 </form>`;
-      return c.send({ title: "maps", body, actions: ACTIONS });
+      return c.send({ title: "maps", body, actions: APP_ACTIONS });
     },
   },
   {
@@ -241,7 +250,7 @@ ${field("model", text("model", m.model || "mistral-small-latest"))}
 ${field("system prompt", `<textarea name="system" rows="8">${esc(m.system || "")}</textarea>`)}
 <input type="submit" value="save">
 </form>`;
-      return c.send({ title: "mistral", body, actions: ACTIONS });
+      return c.send({ title: "mistral", body, actions: APP_ACTIONS });
     },
   },
   {
@@ -294,7 +303,7 @@ ${field("default sort", select("default_sort", ["hot", "new", "top"], defaultSor
 ${field("redlib instance (blank = default)", text("instance", instance))}
 <input type="submit" value="save">
 </form>`;
-      return c.send({ title: "boards", body, actions: ACTIONS });
+      return c.send({ title: "boards", body, actions: APP_ACTIONS });
     },
   },
   {
@@ -312,7 +321,7 @@ ${field("messages per account", text("limit", m.limit, "number"))}
 ${field("cache ttl (seconds)", text("cache_ttl", m.cache_ttl, "number"))}
 <input type="submit" value="save">
 </form>`;
-      return c.send({ title: "mail", body, actions: ACTIONS });
+      return c.send({ title: "mail", body, actions: APP_ACTIONS });
     },
   },
   {
@@ -329,7 +338,7 @@ ${field("cache ttl (seconds)", text("cache_ttl", m.cache_ttl, "number"))}
 ${field("cache ttl (seconds)", text("cache_ttl", cal.cache_ttl, "number"))}
 <input type="submit" value="save">
 </form>`;
-      return c.send({ title: "calendar", body, actions: ACTIONS });
+      return c.send({ title: "calendar", body, actions: APP_ACTIONS });
     },
   },
   {
@@ -392,7 +401,7 @@ ${action("rename")}<input type="hidden" name="channel" value="${esc(ch.id)}">
 ${text("name", ch.name)}
 <input type="submit" value="rename">
 </form>`).join("")}`;
-      return c.send({ title: "discord", body, actions: ACTIONS });
+      return c.send({ title: "discord", body, actions: APP_ACTIONS });
     },
   },
   {
@@ -436,7 +445,7 @@ ${rows || '<div class="body small">no apps</div>'}
 <input type="submit" value="save">
 </form>`;
       return c.send({
-        title: "apps",
+        title: "app layout",
         body,
         actions: ACTIONS,
         css: ".appup{background:none;border:0;padding:0;margin:0;color:inherit;font:inherit;}.approw{flex-direction:row;justify-content:flex-start;}.approw input[type=checkbox]{margin-left:8px;}",
