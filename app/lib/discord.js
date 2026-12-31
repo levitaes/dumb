@@ -114,11 +114,16 @@ function textOfMessage(m, names) {
   return parts.filter(Boolean).join("\n");
 }
 
-// oldest first, ready to print
-export async function readChat(id, limit = 15) {
-  const [list, all, self] = await Promise.all([api("GET", `/channels/${id}/messages?limit=${limit}`), channels(Infinity), botId()]);
+// one page of a chat, oldest first and ready to print. before is the message id to
+// go back from, older says whether there is more beyond this page
+export async function readChat(id, limit = 8, before = "") {
+  // one extra is asked for to know whether there is more. discord gives 100 at most
+  const from = /^\d+$/.test(before) ? `&before=${before}` : "";
+  const [raw, all, self] = await Promise.all([api("GET", `/channels/${id}/messages?limit=${limit + 1}${from}`), channels(Infinity), botId()]);
+  const list = raw.slice(0, limit);
+  const oldest = list.at(-1)?.id;
   const names = new Map(all.map((ch) => [ch.id, ch.name]));
-  return list.reverse()
+  const messages = list.reverse()
     .map((m) => ({
       id: m.id,
       author: m.author?.id === self ? "you" : nameOf(m.author),
@@ -127,6 +132,7 @@ export async function readChat(id, limit = 15) {
       photos: (m.attachments || []).filter(isPhoto).map(photo),
     }))
     .filter((m) => m.text || m.photos.length);
+  return { messages, older: raw.length > limit, oldest };
 }
 
 export const send = (id, content) =>

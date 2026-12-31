@@ -51,18 +51,28 @@ export const routes = [
     fn: async (c) => {
       const ch = await findChat(c.params[0]);
       if (!ch) return gone(c);
-      const list = await readChat(ch.id);
-      markSeen(ch.id, list.at(-1)?.id);
+      // the history view has everything newest first, a page at a time, and no reply box
+      const history = c.q.has("all");
+      const before = (history && c.q.get("before")) || "";
+      const { messages, older, oldest } = await readChat(ch.id, history ? 99 : 8, before);
+      if (!before) markSeen(ch.id, messages.at(-1)?.id);
+      const list = history ? [...messages].reverse() : messages;
+      // links that stay in the view they were opened from
+      const here = (extra = "") => {
+        const q = [history ? "all=1" : "", before ? `before=${encodeURIComponent(before)}` : "", extra].filter(Boolean).join("&amp;");
+        return `/discord/${esc(ch.id)}${q ? `?${q}` : ""}`;
+      };
       // one picture at a time is shown in its message, the others stay links
       const open = c.q.get("img");
       const picture = (m, p) => p.id === open
-        ? `<a class="mimg" href="/discord/${esc(ch.id)}#m${esc(m.id)}"><img src="${esc(p.url)}" width="${p.width}" height="${p.height}" alt="image"></a>`
-        : `<a class="mimg" href="/discord/${esc(ch.id)}?img=${esc(p.id)}#m${esc(m.id)}">image</a>`;
-      let body = "";
+        ? `<a class="mimg" href="${here()}#m${esc(m.id)}"><img src="${esc(p.url)}" width="${p.width}" height="${p.height}" alt="image"></a>`
+        : `<a class="mimg" href="${here(`img=${esc(p.id)}`)}#m${esc(m.id)}">image</a>`;
+      let body = !history && older ? `<a class="row" href="/discord/${esc(ch.id)}?all=1">show older</a>` : "";
       for (const m of list) {
         body += `<div class="msg" id="m${esc(m.id)}"><div class="small">${esc(m.author)} | ${esc(when(m.at))}</div><div class="mtext">${esc(m.text)}</div>${m.photos.map((p) => picture(m, p)).join("")}</div>`;
       }
-      body += `<form id="end" method="post" action="/discord/${esc(ch.id)}">
+      if (history && older) body += `<a class="row" href="/discord/${esc(ch.id)}?all=1&amp;before=${esc(oldest)}">more</a>`;
+      if (!history) body += `<form id="end" method="post" action="/discord/${esc(ch.id)}">
 <textarea name="text" rows="3"></textarea>
 ${t9Button()} <input type="submit" value="send">
 </form>`;
@@ -72,7 +82,9 @@ ${t9Button()} <input type="submit" value="send">
       return c.send({
         title: ch.name,
         body,
-        actions: [["chats", "/discord"], ["refresh", `/discord/${ch.id}?r=${again}#end`]],
+        actions: history
+          ? [["chat", `/discord/${ch.id}#end`], ["chats", "/discord"]]
+          : [["chats", "/discord"], ["refresh", `/discord/${ch.id}?r=${again}#end`]],
         css: `.msg{padding:7px 10px;border-bottom:1px solid ${line};}.mtext{white-space:pre-wrap;word-break:break-word;}.mimg{display:block;padding:4px 0;color:${settings.get("ui").accent};}.mimg img{display:block;max-width:100%;height:auto;border:0;}`,
       });
     },

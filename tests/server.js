@@ -37,7 +37,11 @@ Bun.serve({
     if (path === "/guilds/77/channels") { const ch = { id: newId(), ...body }; fake.channels.push(ch); return Response.json(ch); }
     if ((m = path.match(/^\/channels\/(\d+)\/messages$/))) {
       const list = (fake.messages[m[1]] ||= []);
-      if (req.method === "GET") return Response.json([...list].reverse());
+      if (req.method === "GET") {
+        const q = new URL(req.url).searchParams, before = q.get("before");
+        const newest = [...list].reverse().filter((x) => !before || BigInt(x.id) < BigInt(before));
+        return Response.json(newest.slice(0, Number(q.get("limit")) || 50));
+      }
       const msg = { id: newId(), author: { id: "1" }, ...body };
       list.push(msg);
       return Response.json(msg);
@@ -464,6 +468,19 @@ async function run() {
   chats()[0].last_message_id = newest;
   await post("/settings/discord", { action: "setup" });
   check("home looks for new messages when opened", (await cal("/")).includes("Discord ("));
+
+  // a long chat
+  const kept = fake.messages[chat.id];
+  fake.messages[chat.id] = Array.from({ length: 120 }, (_, i) => ({ id: newId(), author: { id: "5", username: "anna" }, content: `line ${i + 1};` }));
+  const short = await room();
+  check("a chat shows the newest 8, oldest first", !short.includes("line 112;") && short.indexOf("line 113;") < short.indexOf("line 120;") && short.includes("show older") && short.includes("<textarea"));
+  const whole = await room("?all=1");
+  check("older messages come newest first without a reply box", whole.indexOf("line 120;") < whole.indexOf("line 22;") && !whole.includes("line 21;") && !whole.includes("<textarea"));
+  const more = whole.match(/all=1&amp;before=(\d+)/)?.[1];
+  const rest = await room(`?all=1&before=${more}`);
+  check("the rest of a long history is one more page", rest.includes("line 21;") && rest.includes("line 1;") && !rest.includes("line 22;") && !rest.includes(">more</a>"));
+  fake.messages[chat.id] = kept;
+  check("a short chat has no older link", !(await room()).includes("show older"));
 
   // writing with T9
   const sentBefore = fake.messages[chat.id].length;
