@@ -195,7 +195,7 @@ async function run() {
   await post(`/todos/${milk.id}/toggle`, { done: "1" });
   await post(`/todos/${milk.id}/toggle`, { done: "1" });
   check("ticking twice leaves it ticked", rowOf("milk <b>").done === 1 && rowOf("milk <b>").done_day === dayNow);
-  check("a done task stays on the list", (await todos()).includes('class="main done" href="/todos/' + milk.id + '"><span>milk'));
+  check("a done task stays on the list", (await todos()).includes('class="done" href="/todos/' + milk.id + '"><span>milk'));
   await post(`/todos/${milk.id}/toggle`, { done: "0" });
   check("it can be unticked", rowOf("milk <b>").done === 0 && rowOf("milk <b>").done_day === null);
   await post(`/todos/${milk.id}/toggle`, {});
@@ -224,6 +224,12 @@ async function run() {
   check("a task can be prioritized", rowOf("vitamins").pinned === 1 && (await taskPage()).includes('value="remove priority"'));
   await post(`/todos/${vit.id}/pin`, { pinned: "0" });
   check("priority can be removed", rowOf("vitamins").pinned === 0);
+  check("the list has no delete link", !(await todos()).includes("/delete"));
+  check("delete sits last on the task page", /value="make daily|remove daily"/.test(await taskPage()) && (await taskPage()).lastIndexOf('value="delete"') > (await taskPage()).lastIndexOf('value="remove daily"'));
+  db.query("UPDATE todos SET completed_at=? WHERE id=?").run(Date.now(), vit.id);
+  const filed = await taskPage();
+  check("a completed task can be restored or deleted", filed.includes('value="restore"') && filed.includes('value="delete"') && !filed.includes('value="prioritize"'));
+  db.query("UPDATE todos SET completed_at=NULL WHERE id=?").run(vit.id);
   await get(`/todos/${milk.id}/delete`);
   check("opening the delete page keeps the task", !!rowOf("milk <b>"));
   db.query("INSERT INTO todos(username,name,created_at) VALUES('other','not mine',1)").run();

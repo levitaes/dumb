@@ -52,25 +52,15 @@ export const count = () => lists().open.filter((t) => t.pinned && !t.done).lengt
 function css() {
   const ui = settings.get("ui");
   return `.task{display:flex;border-bottom:1px solid ${ui.line};}
-.task form{padding:0;margin:0;}
-.task form.main{flex:1;}
-.task button{width:100%;min-height:${Number(ui.row_height) || 36}px;text-align:left;background:none;color:${ui.fg};font:inherit;border:0;padding:6px 10px;}
-.task .done{color:${ui.dim};}
-.task a{display:flex;align-items:center;padding:0 14px;color:${ui.dim};}
-.task a.main{flex:1;min-height:${Number(ui.row_height) || 36}px;padding:6px 10px;color:${ui.fg};}
+.task a{display:flex;flex:1;align-items:center;min-height:${Number(ui.row_height) || 36}px;padding:6px 10px;color:${ui.fg};}
 .task a.done{color:${ui.dim};}
 .tag{color:${ui.dim};font-size:0.79em;}`;
 }
 
 const label = (t) => `${t.pinned ? "* " : ""}${esc(t.name)}${t.daily ? ' <span class="tag">daily</span>' : ""}`;
-const remove = (t, back) => `<a href="/todos/${t.id}/delete${back}">x</a>`;
-
-// one row: an open task leads to its own page, x deletes
-const openRow = (t) =>
-  `<div class="task"><a class="main${t.done ? " done" : ""}" href="/todos/${t.id}"><span>${label(t)}</span></a>${remove(t, "")}</div>`;
-// a completed task is a button that restores it
-const completedRow = (t) =>
-  `<div class="task"><form class="main" method="post" action="/todos/${t.id}/restore"><button type="submit">${label(t)}</button></form>${remove(t, "?from=completed")}</div>`;
+// one row: a task leads to its own page
+const row = (t) =>
+  `<div class="task"><a${t.done ? ' class="done"' : ""} href="/todos/${t.id}"><span>${label(t)}</span></a></div>`;
 
 // a button that asks for one state, so sending it twice changes nothing
 const choice = (t, action, field, value, text) =>
@@ -82,7 +72,7 @@ export const routes = [
     pattern: "/todos",
     fn: (c) => {
       const { open, completed } = lists();
-      let body = open.map(openRow).join("");
+      let body = open.map(row).join("");
       if (!open.length) body = `<div class="body small">no tasks</div>`;
       body += `<form method="post" action="/todos/new">
 <label>new task</label><input type="text" name="name" value="">
@@ -99,8 +89,8 @@ export const routes = [
     fn: (c) => {
       const { completed } = lists();
       const body = completed.length
-        ? `<div class="body small">select to restore. den removes these after 30 days.</div>` +
-          completed.map(completedRow).join("")
+        ? `<div class="body small">select to restore or delete. den removes these after 30 days.</div>` +
+          completed.map((t) => row({ ...t, done: 0 })).join("")
         : `<div class="body small">nothing completed</div>`;
       return c.send({ title: "completed", body, actions: [["tasks", "/todos"]], css: css() });
     },
@@ -133,15 +123,22 @@ export const routes = [
     method: "GET",
     pattern: "/todos/:id",
     fn: (c) => {
-      const t = lists().open.find((x) => String(x.id) === c.params[0]);
+      const { open, completed } = lists();
+      const match = (x) => String(x.id) === c.params[0];
+      const current = open.find(match);
+      const t = current || completed.find(match);
       if (!t) return c.redirect("/todos");
+      const choices = current
+        ? choice(t, "toggle", "done", t.done ? 0 : 1, t.done ? "not done" : "complete") +
+          choice(t, "pin", "pinned", t.pinned ? 0 : 1, t.pinned ? "remove priority" : "prioritize") +
+          choice(t, "daily", "daily", t.daily ? 0 : 1, t.daily ? "remove daily" : "make daily")
+        : `<form method="post" action="/todos/${t.id}/restore"><input type="submit" value="restore"></form>`;
+      // delete comes last and still asks first
+      const from = current ? "" : `<input type="hidden" name="from" value="completed">`;
       return c.send({
         title: "task",
-        body: `<div class="body"><b>${label(t)}</b></div>` +
-          choice(t, "toggle", "done", t.done ? 0 : 1, t.done ? "not done" : "complete") +
-          choice(t, "pin", "pinned", t.pinned ? 0 : 1, t.pinned ? "remove priority" : "prioritize") +
-          choice(t, "daily", "daily", t.daily ? 0 : 1, t.daily ? "remove daily" : "make daily"),
-        actions: [["tasks", "/todos"]],
+        body: `<div class="body"><b>${label(t)}</b></div>${choices}<form method="get" action="/todos/${t.id}/delete">${from}<input type="submit" value="delete"></form>`,
+        actions: [current ? ["tasks", "/todos"] : ["completed", "/todos/completed"]],
       });
     },
   },
