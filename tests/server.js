@@ -88,6 +88,24 @@ Object.assign(process.env, {
   APPLE_CALENDAR_URLS: "http://127.0.0.1:4011/feed.ics",
 });
 
+// a stand in for open meteo
+const sky = { rain: [0, 10, 70], code: [3, 3, 95], temp: [5, 4, -1] };
+Bun.serve({
+  port: 4012,
+  fetch() {
+    return Response.json({
+      current: { time: "2030-01-01T10:00", temperature_2m: 5, precipitation: 0, weather_code: 3, pressure_msl: 1001 },
+      current_units: { temperature_2m: "C", precipitation: "mm", pressure_msl: "hPa" },
+      hourly: {
+        time: ["2030-01-01T10:00", "2030-01-01T11:00", "2030-01-01T12:00"],
+        temperature_2m: sky.temp, precipitation_probability: sky.rain, weather_code: sky.code,
+      },
+      hourly_units: { temperature_2m: "C", precipitation_probability: "%" },
+    });
+  },
+});
+process.env.WEATHER_API = "http://127.0.0.1:4012";
+
 const child = Bun.spawn(["bun", "run", "/app/server.js"], { cwd: "/app", env: process.env, stdout: "inherit", stderr: "inherit" });
 
 let sid = "";
@@ -215,6 +233,16 @@ async function run() {
   check("yearly events and folded lines work", (await day("2030-04-20")).includes("birthday, mum"));
   check("monthly repeats stop after their count", (await day("2030-04-26")).includes("rent") && !(await day("2030-05-31")).includes("rent"));
   check("alarm text is not the description", !(await day("2030-04-02")).includes("alarm text"));
+
+  // weather
+  const sunny = await cal("/weather");
+  check("coming rain is announced", sunny.includes("rain likely from 12:00 (70%)"));
+  check("special weather is called out", sunny.includes("thunderstorm at 12:00 | frost"));
+  check("details are not on the main page", !sunny.includes("1001hPa") && sunny.includes("/weather/nerd"));
+  check("nerd stats show the details", (await cal("/weather/nerd")).includes("1001hPa"));
+  Object.assign(sky, { rain: [0, 5, 10], code: [1, 1, 1], temp: [5, 5, 5] });
+  const calm = await cal("/weather/refresh");
+  check("a dry forecast stays calm", calm.includes("no rain expected for 3h") && !calm.includes("panel hot\""));
 
   // settings
   const saved = () => JSON.parse(readFileSync("/data/settings.json", "utf8")).boards;

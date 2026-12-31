@@ -16,7 +16,7 @@ All credit to https://github.com/codefl0w/MiniOS for the inspiration.
 
 | app | what it does |
 |-----|--------------|
-| weather | Open-Meteo, current values plus hourly, cached to disk |
+| weather | Open-Meteo, rain outlook and hourly list, orange for rain and special weather, details under nerd stats, cached to disk |
 | notes | reads and writes the sqlite file of my main dashboard project, so notes taken on the phone show up on the pc and back. without that file the app turns itself off |
 | todo | same dashboard sqlite file and todos table as notes: a tick list on the phone, new task is one field |
 | maps | saved places, named train routes, turn by turn text via gdir.telae.net, static maps via geoapify |

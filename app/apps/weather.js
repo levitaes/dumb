@@ -8,7 +8,8 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 export const path = "/weather";
 export const meta = { desc: "open-meteo forecast" };
 
-const URL_BASE = "https://api.open-meteo.com/v1/forecast";
+// the tests point this at a local stand in
+const URL_BASE = process.env.WEATHER_API || "https://api.open-meteo.com/v1/forecast";
 const TTL = Number(process.env.WEATHER_CACHE_TTL || 900);
 const DISK = "/data/weather.json";
 
@@ -83,6 +84,10 @@ function normalize(raw, c) {
       felt: v(at("apparent_temperature"), hu, "apparent_temperature"),
       rain: v(at("precipitation_probability"), hu, "precipitation_probability"),
       wind: v(at("wind_speed_10m"), hu, "wind_speed_10m"),
+      mm: v(at("precipitation"), hu, "precipitation"),
+      humidity: v(at("relative_humidity_2m"), hu, "relative_humidity_2m"),
+      clouds: v(at("cloud_cover"), hu, "cloud_cover"),
+      code: at("weather_code") ?? null,
       condition: wx(at("weather_code")),
     });
   }
@@ -99,6 +104,7 @@ function normalize(raw, c) {
       pressure: v(cur.pressure_msl, cu, "pressure_msl"),
       precip: v(cur.precipitation, cu, "precipitation"),
       clouds: v(cur.cloud_cover, cu, "cloud_cover"),
+      code: cur.weather_code ?? null,
       condition: wx(cur.weather_code),
     },
     hourly,
@@ -132,41 +138,103 @@ async function getWeather(force = false) {
   }
 }
 
-function render(c, w) {
-  const ui = settings.get("ui");
-  const cur = w.current;
-  let body = `
-<div class="body"><span class="temp">${esc(cur.temp ?? "-")}</span>
-<span class="desc">${esc(cur.condition ?? "-")}${w.stale ? " | stale" : ""}</span></div>`;
-  const rows = [
-    ["feels", cur.felt], ["humidity", cur.humidity], ["wind", cur.wind],
-    ["dir", cur.dir], ["pressure", cur.pressure], ["rain", cur.precip],
-    ["clouds", cur.clouds], ["time", cur.time],
-  ];
-  for (const [k, v] of rows) {
-    if (v != null) body += `<div class="row"><span class="small">${esc(k)}</span><span class="v">${esc(v)}</span></div>`;
-  }
-  body += `<div class="body small">updated ${esc(w.meta?.updated || "-")}</div>`;
-  body += "<div class='body small' style='margin-top:8px'>hourly</div>";
-  for (const h of (w.hourly || []).slice(0, 8)) {
-    const extra = [h.rain && `rain ${h.rain}`, h.wind && `wind ${h.wind}`].filter(Boolean).join(" | ");
-    body += `<div class="row"><b>${esc(h.time || "-")}</b> ${esc(h.temp ?? "-")}
-<span class="small">${esc(h.condition || "")}${extra ? " | " + esc(extra) : ""}</span></div>`;
-  }
-  body += `<div class="body small">open-meteo.com</div>`;
+// ---- what is worth orange ----
+const SNOW = [71, 73, 75, 77, 85, 86];
+const num = (v) => parseFloat(v) || 0;
+// likely by chance, or enough water forecast to matter
+const wet = (h) => num(h.rain) >= 50 || num(h.mm) >= 0.5;
+const kind = (h) => (SNOW.includes(h.code) ? "snow" : "rain");
 
-  return c.send({
-    title: cur.location || "weather",
-    body,
-    actions: [["refresh", "/weather/refresh"]],
-    css: ".temp{font-size:1.86em;font-weight:bold;}" +
-      `.desc{color:${ui.dim};margin-left:8px;}` +
-      ".row{display:flex;flex-direction:row;justify-content:space-between;align-items:center;}" +
-      `.row .v{color:${ui.fg};}`,
-  });
+function outlook(cur, hours) {
+  if (num(cur.precip) > 0) return { hot: true, text: `${kind(cur)}ing now, ${cur.precip}` };
+  const i = hours.findIndex(wet);
+  if (i >= 0) {
+    const h = hours[i];
+    const chance = h.rain ? ` (${h.rain})` : "";
+    return { hot: true, text: `${kind(h)} likely ${i ? `from ${h.time}` : "this hour"}${chance}` };
+  }
+  const peak = hours.reduce((best, h) => (num(h.rain) > num(best?.rain) ? h : best), null);
+  if (num(peak?.rain) >= 20) return { hot: false, text: `slight chance of rain, ${peak.rain} at ${peak.time}` };
+  return { hot: false, text: `no rain expected for ${hours.length}h` };
+}
+
+function alerts(cur, hours) {
+  const out = [];
+  const first = (codes, label) => {
+    if (codes.includes(cur.code)) return out.push(`${label} now`);
+    const h = hours.find((x) => codes.includes(x.code));
+    if (h) out.push(`${label} at ${h.time}`);
+  };
+  first([95, 96, 99], "thunderstorm");
+  first([56, 57, 66, 67], "freezing rain");
+  first(SNOW, "snow");
+  const all = [cur, ...hours].filter((h) => h.temp != null);
+  const celsius = all.map((h) => (String(h.temp).includes("F") ? (num(h.temp) - 32) / 1.8 : num(h.temp)));
+  if (celsius.some((t) => t <= 0)) out.push("frost");
+  if (celsius.some((t) => t >= 30)) out.push("heat");
+  if ([cur, ...hours].some((h) => num(h.wind) >= 40)) out.push("strong wind");
+  return out;
+}
+
+const round = (v) => (v == null ? "-" : `${Math.round(parseFloat(v))}\u00b0`);
+
+function css() {
+  const ui = settings.get("ui");
+  return `.temp{font-size:1.86em;font-weight:bold;}
+.dim{color:${ui.dim};}
+.hot{color:${ui.accent};font-weight:bold;}
+.line{padding:2px 10px;}
+.panel.hot{margin:4px 10px;padding:5px 8px;border-color:${ui.accent};}
+table.hours{width:100%;border-collapse:collapse;margin-top:4px;}
+.hours td{padding:3px 4px;border-top:1px solid ${ui.line};}
+.hours td:first-child{padding-left:10px;}
+.hours td:last-child{padding-right:10px;text-align:right;}`;
+}
+
+function render(c, w) {
+  const cur = w.current;
+  const hours = w.hourly || [];
+  const rain = outlook(cur, hours);
+  const special = alerts(cur, hours);
+  const rows = hours.map((h) => {
+    const tone = wet(h) ? "hot" : num(h.rain) < 20 ? "dim" : "";
+    return `<tr><td>${esc(String(h.time || "-").slice(0, 2))}</td><td><b>${esc(round(h.temp))}</b></td>
+<td class="dim small">${esc(h.condition || "")}</td><td class="${tone}">${wet(h) && num(h.mm) ? `<span class="small">${esc(h.mm)}</span> ` : ""}${esc(h.rain ?? "-")}</td></tr>`;
+  }).join("");
+
+  const body = `
+<div class="line"><span class="temp">${esc(cur.temp ?? "-")}</span> <span class="dim">${esc(cur.condition ?? "-")}${w.stale ? " | stale" : ""}</span></div>
+<div class="line small">feels ${esc(cur.felt ?? "-")} | wind ${esc(cur.wind ?? "-")}</div>
+<div class="${rain.hot ? "panel hot" : "line dim"}">${esc(rain.text)}</div>
+${special.length ? `<div class="panel hot">${esc(special.join(" | "))}</div>` : ""}
+<table class="hours">${rows}</table>
+<a class="row" href="/weather/nerd"><span class="small">nerd stats</span></a>`;
+
+  return c.send({ title: cur.location || "weather", body, actions: [["refresh", "/weather/refresh"]], css: css() });
+}
+
+function renderNerd(c, w) {
+  const cur = w.current;
+  const now = [
+    ["humidity", cur.humidity], ["wind direction", cur.dir], ["pressure", cur.pressure],
+    ["precipitation", cur.precip], ["clouds", cur.clouds], ["measured", cur.time], ["updated", w.meta?.updated],
+  ].filter(([, v]) => v != null)
+    .map(([k, v]) => `<tr><td class="dim">${k}</td><td>${esc(v)}</td></tr>`).join("");
+  const hours = (w.hourly || []).map((h) => {
+    const more = [
+      h.felt && `feels ${h.felt}`, h.mm && `water ${h.mm}`, h.wind && `wind ${h.wind}`,
+      h.humidity && `humidity ${h.humidity}`, h.clouds && `clouds ${h.clouds}`,
+    ].filter(Boolean).join(" | ");
+    return `<div class="line small"><b>${esc(h.time)}</b> ${esc(more)}</div>`;
+  }).join("");
+  const body = `<table class="hours">${now}</table>
+<div class="line">hourly</div>${hours}
+<div class="line small">open-meteo.com</div>`;
+  return c.send({ title: "nerd stats", body, actions: [["weather", "/weather"]], css: css() });
 }
 
 export const routes = [
   { method: "GET", pattern: "/weather", fn: async (c) => render(c, await getWeather(false)) },
   { method: "GET", pattern: "/weather/refresh", fn: async (c) => render(c, await getWeather(true)) },
+  { method: "GET", pattern: "/weather/nerd", fn: async (c) => renderNerd(c, await getWeather(false)) },
 ];
