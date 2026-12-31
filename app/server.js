@@ -10,6 +10,7 @@ import { settings } from "./lib/settings.js";
 import * as auth from "./lib/auth.js";
 import * as pairpin from "./lib/pairpin.js";
 import { toRe } from "./lib/web.js";
+import { interactions } from "./lib/discord.js";
 
 const APPS = [
   { name: "Weather", module: "./apps/weather.js" },
@@ -17,6 +18,7 @@ const APPS = [
   { name: "Todo", module: "./apps/todos.js" },
   { name: "Maps", module: "./apps/maps.js" },
   { name: "Mail", module: "./apps/mail.js" },
+  { name: "Discord", module: "./apps/discord.js" },
   { name: "Calendar", module: "./apps/calendar.js" },
   { name: "Boards", module: "./apps/boards.js" },
   { name: "Mistral", module: "./apps/mistral.js" },
@@ -201,6 +203,7 @@ async function handle(req) {
   const path = url.pathname;
   const method = req.method === "HEAD" ? "GET" : req.method;
 
+  if (path === "/discord/interactions") return interactions(req);   // Discord signs these itself
   if (path === "/login") return loginPage(req, method);
   if (path === "/pin") return pinPage(req, method);
   if (path === "/logout") {

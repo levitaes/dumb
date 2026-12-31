@@ -1,7 +1,7 @@
-// server.js: basic checks for mail text, board comments, login, pairing, notes, todos and settings.
+// server.js: basic checks for mail text, board comments, discord, login, pairing, notes, todos and settings.
 // start it with tests/run.sh, which provides a temporary app, data and database.
 import { Database } from "bun:sqlite";
-import { randomBytes, scryptSync } from "node:crypto";
+import { generateKeyPairSync, randomBytes, scryptSync, sign } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { parseEmail } from "/app/lib/mime.js";
 import { parseComments } from "/app/lib/redlib.js";
@@ -19,7 +19,42 @@ writeFileSync("/app/config.json", JSON.stringify({ session_days: 90, users: { te
 const db = new Database("/dashboard/dashboard.db", { create: true });
 db.exec(readFileSync("/schema.sql", "utf8"));
 
-const child = Bun.spawn(["bun", "run", "/app/server.js"], { cwd: "/app", stdout: "inherit", stderr: "inherit" });
+// a stand in for Discord that remembers channels, messages and every call
+const keys = generateKeyPairSync("ed25519");
+const fake = { channels: [], messages: {}, calls: [], next: 1000n, everyone: String((1n << 10n) | (1n << 11n)) };
+const newId = () => String(((fake.next++) << 22n));
+Bun.serve({
+  port: 4010,
+  async fetch(req) {
+    const path = new URL(req.url).pathname;
+    const body = req.method === "GET" ? null : await req.json();
+    fake.calls.push({ method: req.method, path, body });
+    let m;
+    if (path === "/users/@me") return Response.json({ id: "1" });
+    if (path === "/guilds/77/roles") return Response.json([{ id: "77", permissions: fake.everyone }]);
+    if (path === "/guilds/77/channels" && req.method === "GET") return Response.json(fake.channels);
+    if (path === "/guilds/77/channels") { const ch = { id: newId(), ...body }; fake.channels.push(ch); return Response.json(ch); }
+    if ((m = path.match(/^\/channels\/(\d+)\/messages$/))) {
+      const list = (fake.messages[m[1]] ||= []);
+      if (req.method === "GET") return Response.json([...list].reverse());
+      const msg = { id: newId(), author: { id: "1" }, ...body };
+      list.push(msg);
+      return Response.json(msg);
+    }
+    if ((m = path.match(/^\/channels\/(\d+)$/))) {
+      const ch = fake.channels.find((x) => x.id === m[1]);
+      Object.assign(ch, body);
+      return Response.json(ch);
+    }
+    return Response.json({});
+  },
+});
+Object.assign(process.env, {
+  DISCORD_API: "http://127.0.0.1:4010", DISCORD_BOT_TOKEN: "test", DISCORD_GUILD_ID: "77",
+  DISCORD_PUBLIC_KEY: keys.publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("hex"),
+});
+
+const child = Bun.spawn(["bun", "run", "/app/server.js"], { cwd: "/app", env: process.env, stdout: "inherit", stderr: "inherit" });
 
 let sid = "";
 const get = (path) => fetch(BASE + path, { headers: sid ? { Cookie: `sid=${sid}` } : {}, redirect: "manual" });
@@ -114,6 +149,55 @@ async function run() {
   const form = await r.text();
   check("invalid settings show an error and keep the input", form.includes("invalid instance url") && form.includes("three"));
   check("invalid settings do not replace saved ones", saved().subreddits.join() === "one,two");
+
+  // discord
+  const click = (body, key = keys.privateKey) => {
+    const raw = JSON.stringify(body);
+    return fetch(BASE + "/discord/interactions", {
+      method: "POST",
+      headers: { "x-signature-timestamp": "1", "x-signature-ed25519": sign(null, Buffer.from("1" + raw), key).toString("hex") },
+      body: raw,
+    });
+  };
+  const press = (user) => ({ type: 3, guild_id: "77", application_id: "9", token: "t", data: { custom_id: "dumb_signup" }, member: { user: { id: user, username: "anna" } } });
+  const chats = () => fake.channels.filter((c) => c.topic);
+  const stranger = generateKeyPairSync("ed25519").privateKey;
+  check("a forged click is refused", (await click(press("5"), stranger)).status === 401 && !fake.calls.length);
+  check("discord's address check is answered", (await (await click({ type: 1 })).json()).type === 1);
+
+  await post("/settings/discord", { action: "setup" });
+  await post("/settings/discord", { action: "setup" });
+  const signup = fake.channels.find((c) => c.name === "sign up for chat");
+  check("setup makes the channels once", fake.channels.length === 2 && !!signup);
+  const role = fake.calls.find((c) => c.path === "/guilds/77/roles/77");
+  check("newcomers lose the view of other channels", (BigInt(role.body.permissions) & (1n << 10n)) === 0n);
+  check("the welcome message has one button", fake.messages[signup.id].length === 1 && fake.messages[signup.id][0].components[0].components[0].custom_id === "dumb_signup");
+
+  check("a click is answered in private", JSON.stringify(await (await click(press("5"))).json()) === '{"type":5,"data":{"flags":64}}');
+  await Bun.sleep(200);
+  await click(press("5"));
+  await Bun.sleep(200);
+  const chat = chats()[0];
+  check("a person gets exactly one chat", chats().length === 1 && chat.name === "chat anna");
+  const sees = chat.permission_overwrites.filter((o) => BigInt(o.allow) & (1n << 10n)).map((o) => o.id);
+  check("only they and the bot are let in", sees.join() === "5,1" && chat.permission_overwrites[0].id === "77");
+
+  fake.messages[chat.id].push({ id: newId(), author: { id: "5", username: "anna" }, content: "hi <@1> <b>", mentions: [{ id: "1", username: "bot" }] });
+  check("the chat is listed", (await (await get("/discord")).text()).includes("chat anna"));
+  const page = await (await get(`/discord/${chat.id}`)).text();
+  check("messages show with names and escaped text", page.includes("anna |") && page.includes("hi @bot &lt;b&gt;"));
+  await post(`/discord/${chat.id}`, { text: "yo @everyone" });
+  const sent = fake.messages[chat.id].at(-1);
+  check("a reply is sent without pinging anyone", sent.content === "yo @everyone" && sent.allowed_mentions.parse.length === 0);
+  const before = fake.calls.length;
+  await post(`/discord/${signup.id}`, { text: "nope" });
+  check("other channels can not be written to", !fake.calls.slice(before).some((c) => c.method === "POST"));
+
+  await post("/settings/discord", { action: "rename", channel: chat.id, name: "anna b" });
+  check("a chat can be renamed", chats()[0].name === "anna b");
+  await post("/settings/discord", { action: "save", signup_name: "start here", category_name: "chats", welcome: "hello", button: "go", chat_name: "chat {name}", first_message: "hey", nick: "eric", bio: "slow replies" });
+  const profile = fake.calls.find((c) => c.path === "/guilds/77/members/@me");
+  check("settings reach the server", signup.name === "start here" && profile?.body.nick === "eric" && profile.body.bio === "slow replies");
 
   // logout and pairing
   await get("/logout");

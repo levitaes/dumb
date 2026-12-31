@@ -21,6 +21,7 @@ All credit to https://github.com/codefl0w/MiniOS for the inspiration.
 | todo | same dashboard sqlite file and todos table as notes: a tick list on the phone, new task is one field |
 | maps | saved places, named train routes, turn by turn text via gdir.telae.net, static maps via geoapify |
 | mail | plain imap, read only, as many accounts as you put in the .env |
+| discord | private chats on your own server, through a bot |
 | calendar | google calendar through a refresh token, read only |
 | news | three topics from google news rss, articles open in the reading mode |
 | surfer | search via duckduckgo lite, reading mode scores pages like a reader app and falls back to jina, past searches saved |
@@ -76,9 +77,22 @@ The code works for one device and dies after 30 minutes.
 | EXTRA_MAIL_USERNAME, EXTRA_MAIL_PASSWORD, EXTRA_MAIL_IMAP_HOST, EXTRA_MAIL_IMAP_PORT, EXTRA_MAIL_NAME | third account, host required, leave empty to skip |
 | GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN | calendar, needs the calendar.readonly scope |
 | GOOGLE_CALENDAR_ID | defaults to primary |
+| DISCORD_BOT_TOKEN, DISCORD_PUBLIC_KEY, DISCORD_GUILD_ID | discord bot, see below |
 | GEOAPIFY_API_KEY | static maps, free tier is plenty |
 | MISTRAL_API_KEY, MISTRAL_MODEL | ai chat, the settings app can hold the key instead |
 | NEWS_CACHE_TTL, WEATHER_CACHE_TTL, BOARDS_CACHE_TTL | optional cache minutes |
+
+## The discord app
+
+Make an empty server and an application in the Discord developer portal. Turn
+on the message content intent, invite the bot as administrator and fill in the
+three variables. Put `https://your-domain/discord/interactions` into the
+interactions endpoint url field of the application. Then open settings, discord
+and press set up server.
+
+Newcomers see one channel with a button. It opens a private chat that only they,
+the bot and server admins can see. Nothing stays connected, pages are fetched
+when you open them, so there are no notifications on the phone.
 
 ## The notes/todo apps
 

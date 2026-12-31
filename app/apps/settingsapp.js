@@ -2,6 +2,7 @@
 // Every section is a plain form (d-pad + type), saved to /data/settings.json.
 import { esc } from "../lib/page.js";
 import { settings } from "../lib/settings.js";
+import * as discord from "../lib/discord.js";
 
 export const path = "/settings";
 export const meta = { desc: "configure this site" };
@@ -40,6 +41,7 @@ export const routes = [
         ["boards", "subreddits and default sort for boards"],
         ["mail", "messages per account and cache time"],
         ["calendar", "how long calendar events stay cached"],
+        ...(discord.configured ? [["discord", "server setup, names and the bot profile"]] : []),
         ["apps", "show or hide apps and change their order"],
         ["ui", "colors, font size and row height"],
         ["about", "what this site is and who made it"],
@@ -328,6 +330,69 @@ ${field("cache ttl (seconds)", text("cache_ttl", cal.cache_ttl, "number"))}
 <input type="submit" value="save">
 </form>`;
       return c.send({ title: "calendar", body, actions: ACTIONS });
+    },
+  },
+  {
+    method: ["GET", "POST"],
+    pattern: "/settings/discord",
+    fn: async (c) => {
+      if (!discord.configured) return c.redirect("/settings");
+      let errors = [];
+      let note = "";
+      if (c.method === "POST") {
+        const action = await c.f("action");
+        try {
+          if (action === "setup") {
+            await discord.setupServer();
+            note = "server is set up";
+          } else if (action === "rename") {
+            const ch = await discord.findChat(await c.f("channel"));
+            const name = (await c.f("name")).trim();
+            if (ch && name && name !== ch.name) await discord.renameChat(ch.id, name);
+            note = "renamed";
+          } else if (action === "save") {
+            const next = {};
+            for (const k of ["welcome", "button", "signup_name", "category_name", "chat_name", "first_message", "nick", "bio"])
+              next[k] = (await c.f(k)).trim().replace(/\r\n/g, "\n");
+            for (const k of ["welcome", "button", "chat_name", "first_message"]) next[k] ||= settings.get("discord")[k];
+            errors = await discord.applySettings(next);
+            note = errors.length ? "" : "saved";
+          }
+        } catch (e) {
+          errors = [String(e.message || e)];
+        }
+      }
+      const d = settings.get("discord");
+      const area = (name, value) => `<textarea name="${name}" rows="4">${esc(value)}</textarea>`;
+      const action = (name) => `<input type="hidden" name="action" value="${name}">`;
+      let chats = [];
+      try { chats = await discord.listChats(); } catch (e) { errors.push(String(e.message || e)); }
+      const body = `
+${note ? `<div class="body small">${esc(note)}</div>` : ""}
+${errors.map((e) => `<div class="err">${esc(e)}</div>`).join("")}
+<form method="post" action="/settings/discord">
+${action("setup")}
+<input type="submit" value="set up server">
+</form>
+<form method="post" action="/settings/discord">
+${action("save")}
+${field("sign up channel name", text("signup_name", d.signup_name))}
+${field("welcome message", area("welcome", d.welcome))}
+${field("button text", text("button", d.button))}
+${field("chat category name", text("category_name", d.category_name))}
+${field("new chat name ({name} is the person)", text("chat_name", d.chat_name))}
+${field("first message in a new chat", area("first_message", d.first_message))}
+${field("bot name on this server", text("nick", d.nick))}
+${field("bot bio", area("bio", d.bio))}
+<input type="submit" value="save">
+</form>
+${chats.length ? `<div class="body">chats</div>` : ""}
+${chats.map((ch) => `<form method="post" action="/settings/discord">
+${action("rename")}<input type="hidden" name="channel" value="${esc(ch.id)}">
+${text("name", ch.name)}
+<input type="submit" value="rename">
+</form>`).join("")}`;
+      return c.send({ title: "discord", body, actions: ACTIONS });
     },
   },
   {

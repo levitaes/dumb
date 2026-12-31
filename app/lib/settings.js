@@ -18,6 +18,16 @@ const DEFAULTS = {
     subreddits: ["dumbphones", "selfhosted"],
     default_sort: "hot",
   },
+  discord: {
+    welcome: "This is a small server for chatting with me. I use a dumb phone. Press the button to open a private chat that only you and I can see.",
+    button: "start chat",
+    signup_name: "sign up for chat",
+    category_name: "chats",
+    chat_name: "chat {name}",
+    first_message: "this is our private chat. write whenever you like.",
+    nick: "", bio: "",
+    signup_id: "", category_id: "", message_id: "",   // filled by set up server
+  },
   mail: { limit: 40, cache_ttl: 600 },
   calendar: { cache_ttl: 600 },
   mistral: {
