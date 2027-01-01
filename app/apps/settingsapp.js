@@ -158,6 +158,7 @@ ${field("nation (what the NATION topic covers)",
         ["trivia", "Trivia! - school knowledge"],
         ["blackjack", "Blackjack"],
         ["mines", "Minefield"],
+        ["sudoku", "Sudoku"],
       ];
       if (c.method === "POST") {
         const fd = await c.form();

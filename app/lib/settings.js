@@ -66,7 +66,7 @@ const DEFAULTS = {
   },
   games: {
     // which games show on /games, ticked in settings > games
-    trivia: true, blackjack: true, mines: true,
+    trivia: true, blackjack: true, mines: true, sudoku: true,
   },
   apps: {
     disabled: [],

@@ -1,4 +1,4 @@
-// games.js: the arcade: Trivia!, Blackjack and Minefield. Designed for
+// games.js: the arcade: Trivia!, Blackjack, Minefield and Sudoku. Designed for
 // linear d-pad navigation: questions, boards and hands are plain text,
 // every move is 2-4 links or one form, state survives the back button
 // in /data/games.json. Which games show is picked in settings > games.
@@ -7,6 +7,7 @@ import { esc } from "../lib/page.js";
 import { settings } from "../lib/settings.js";
 import { TRIVIA, pickTrivia, shuffleAnswers } from "../lib/trivia.js";
 import { LEVELS, newGame, reveal, won, flags, board, css as minesCss } from "../lib/mines.js";
+import { LEVELS as SUDOKU_LEVELS, newGame as newSudoku, solved, board as sudokuBoard, pad as sudokuPad, css as sudokuCss } from "../lib/sudoku.js";
 
 export const path = "/games";
 export const meta = { desc: "small games" };
@@ -17,6 +18,7 @@ const emptyState = () => ({
   trivia: { asked: [], current: null, order: null, last: null, score: { right: 0, wrong: 0 }, streak: 0, best: 0 },
   blackjack: { hand: null, score: { won: 0, lost: 0, push: 0 }, streak: 0 },
   mines: { game: null, wins: { easy: 0, medium: 0, hard: 0 } },
+  sudoku: { game: null, wins: { easy: 0, medium: 0, hard: 0 } },
 });
 
 function load() {
@@ -27,6 +29,7 @@ function load() {
       trivia: { ...d.trivia, ...s.trivia },
       blackjack: { ...d.blackjack, ...s.blackjack },
       mines: { ...d.mines, ...s.mines },
+      sudoku: { ...d.sudoku, ...s.sudoku },
     };
   } catch {
     return emptyState();
@@ -44,6 +47,7 @@ function enabledGames() {
     trivia: g.trivia !== false,
     blackjack: g.blackjack !== false,
     mines: g.mines !== false,
+    sudoku: g.sudoku !== false,
   };
 }
 
@@ -207,6 +211,47 @@ function minesPage(c) {
   return c.send({ title: "minefield", body, noTop: true, css: minesCss() });
 }
 
+// ---- sudoku ----
+function sudokuPage(c) {
+  const st = load();
+  const su = st.sudoku;
+  const level = c.q.get("new");
+  const send = (body) => c.send({ title: "sudoku", body: `${body}<div class="stretch">&nbsp;</div>`, noTop: true, css: sudokuCss() });
+  if (Object.hasOwn(SUDOKU_LEVELS, level || "")) {
+    // a started game is not thrown away by one stray click
+    const g = su.game;
+    if (g && !solved(g.cells) && g.cells.some((n, i) => n !== g.given[i]) && !c.q.has("sure")) {
+      return send(`<div class="body">give up this ${g.level} game?</div>
+<a class="row" href="/games/sudoku"><b>no, keep playing</b></a>
+<a class="row" href="/games/sudoku?new=${level}&amp;sure=1"><b>yes, new ${level}</b></a>`);
+    }
+    su.game = newSudoku(level);
+    save(st);
+  } else if (!su.game) {
+    // saved at once, or the links would belong to a game that is gone
+    su.game = newSudoku("easy");
+    save(st);
+  } else if (c.q.get("g") === su.game.id && !solved(su.game.cells)) {
+    const g = su.game;
+    const n = Number(c.q.get("n") ?? -1), i = Number(c.q.get("c") ?? -1);
+    if (Number.isInteger(n) && n >= 0 && n <= 9) g.pick = n;
+    else if (Number.isInteger(i) && i >= 0 && i < 81 && !g.given[i]) {
+      // the same number again takes it away
+      g.cells[i] = g.cells[i] === g.pick ? 0 : g.pick;
+      if (solved(g.cells)) su.wins[g.level]++;
+    }
+    save(st);
+  }
+  const game = su.game;
+  const empty = game.cells.filter((n) => !n).length;
+  const status = solved(game.cells) ? "solved, you win" : `${game.level}, ${empty} empty`;
+  const levels = Object.keys(SUDOKU_LEVELS);
+  return send(`${sudokuBoard(game)}${sudokuPad(game)}
+<div class="body small">${status}</div>
+<div class="aline">${levels.map((l) => `<a href="/games/sudoku?new=${l}">new ${l}</a>`).join(" | ")} | <a href="/games">games</a></div>
+<div class="body small">won: ${levels.map((l) => `${l} ${su.wins[l]}`).join(", ")}</div>`);
+}
+
 // ---- routes ----
 export const routes = [
   {
@@ -216,7 +261,7 @@ export const routes = [
       const st = load();
       const g = enabledGames();
       let body = "";
-      if (!g.trivia && !g.blackjack && !g.mines) {
+      if (!g.trivia && !g.blackjack && !g.mines && !g.sudoku) {
         body += `<div class="body small">no games ticked - pick some in settings</div>`;
       }
       if (g.trivia) {
@@ -231,11 +276,16 @@ export const routes = [
         const wins = Object.values(st.mines.wins).reduce((a, b) => a + b, 0);
         body += row("/games/mines", "Minefield", `played with the cursor, won ${wins}`);
       }
+      if (g.sudoku) {
+        const wins = Object.values(st.sudoku.wins).reduce((a, b) => a + b, 0);
+        body += row("/games/sudoku", "Sudoku", `played with the cursor, won ${wins}`);
+      }
       return c.send({ title: "games", body });
     },
   },
 
   { method: "GET", pattern: "/games/mines", fn: minesPage },
+  { method: "GET", pattern: "/games/sudoku", fn: sudokuPage },
 
   // ---- trivia ----
   {
