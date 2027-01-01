@@ -136,8 +136,22 @@ function imgFile(url) {
   return "";
 }
 
+// video and link previews have long addresses, they get a short name here so they
+// are shrunk like the rest. only addresses on the redlib instance are taken
+const previews = new Map();
+function previewFile(url) {
+  try {
+    const u = new URL(url);
+    if (u.hostname.toLowerCase() !== hostOf(instance()) || !u.pathname.startsWith("/preview/")) return "";
+  } catch { return ""; }
+  const name = `p${Bun.hash(url).toString(36)}.jpg`;
+  previews.set(name, url);
+  while (previews.size > 300) previews.delete(previews.keys().next().value);
+  return name;
+}
+
 function proxyImg(url, size) {
-  const file = imgFile(url);
+  const file = imgFile(url) || previewFile(url);
   return file && /^[A-Za-z0-9_-]+\.(jpe?g|png|gif|webp)$/i.test(file)
     ? `/boards/img/${size}/${encodeURIComponent(file)}?w=220`
     : url;
@@ -145,6 +159,7 @@ function proxyImg(url, size) {
 
 async function fetchImage(file) {
   const base = instance();
+  if (previews.has(file)) return fetchBuf(previews.get(file), { timeout: 12000 });
   let lastErr;
   for (const url of [`${base}/img/${encodeURIComponent(file)}`, `https://i.redd.it/${encodeURIComponent(file)}`]) {
     try { return await fetchBuf(url, { timeout: 12000 }); } catch (e) { lastErr = e; }
@@ -206,7 +221,7 @@ export const routes = [
 
       for (const e of feed.entries.slice(0, 20)) {
         const thumb = e.thumb_url
-          ? `<img class="thumb" src="${esc(proxyImg(e.thumb_url, "thumb"))}" alt="">`
+          ? `<img class="thumb" src="${esc(proxyImg(e.thumb_url, "thumb"))}" width="50" height="50" alt="">`
           : "";
         body += `<a class="row postrow" href="/boards/${encodeURIComponent(canonical)}/${encodeURIComponent(e.id)}">
 ${thumb}<span class="posttext"><b>${esc(e.title)}</b>
