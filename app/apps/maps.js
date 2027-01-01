@@ -160,8 +160,7 @@ function css() {
   return `.hot{color:${ui.accent};font-weight:bold;}.head{padding:4px 10px;}
 .t{display:flex;padding:3px 10px;}.t b{width:4em;flex:none;}
 .leg{padding:1px 10px 1px calc(10px + 4em);}.walk{padding:3px 10px;}
-.front .row{min-height:0;padding:5px 10px;}
-.part{color:${ui.accent};font-size:0.79em;padding:6px 10px 2px;border-bottom:1px solid ${ui.accent};}`;
+.part{color:${ui.accent};font-size:0.79em;padding:6px 10px 2px;border-bottom:1px solid ${ui.line};}`;
 }
 const send = (c, title, body, actions = [["maps", path]]) => c.send({ title, body, actions, css: css() });
 
@@ -177,11 +176,10 @@ async function home(c) {
   await lookUpSaved();
   const places = saved(), daily = trains();
   const part = (label) => `<div class="part">${label}</div>`;
-  const body = `<div class="front">` +
-    (daily.length ? part("transit") + daily.map((r, n) => row(`${path}/train?n=${n}`, r.name)).join("") : "") +
+  const body = (daily.length ? part("transit") + daily.map((r, n) => row(`${path}/train?n=${n}`, r.name)).join("") : "") +
     part("where to?") +
     (places.length ? places.map((p) => row(url("/from", { to: token(p) }), p.name)).join("") : note("no saved places yet")) +
-    line([["new place", `${path}/new`], ...(places.length ? [["edit places", `${path}/edit`]] : [])]) + `</div>`;
+    line([["new place", `${path}/new`], ...(places.length ? [["edit places", `${path}/edit`]] : [])]);
   return send(c, "maps", body, []);
 }
 
