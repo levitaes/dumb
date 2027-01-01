@@ -22,7 +22,7 @@ All credit to https://github.com/codefl0w/MiniOS for the inspiration.
 | maps | saved places, named train routes, directions via gdir.telae.net as a list of connections with countdown and changes, static maps via geoapify |
 | mail | plain imap, read only, as many accounts as you put in the .env |
 | discord | private chats on your own server, through a bot |
-| calendar | month view and agenda with your own events to add, edit and delete. every calendar ticked in google (through a refresh token) and public apple calendar links show alongside, read only |
+| calendar | month view and agenda with your own events to add, edit and delete. every calendar ticked in google (through a refresh token) and public apple calendar links show alongside, read only, each labelled with its calendar name |
 | news | three topics from google news rss, articles open in the reading mode |
 | surfer | search via duckduckgo lite, reading mode scores pages like a reader app, past searches saved |
 | mistral | ai chat used as a search replacement, system prompt editable in settings |

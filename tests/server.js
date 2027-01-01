@@ -60,7 +60,7 @@ Object.assign(process.env, {
 });
 
 // a stand in for google calendar and a public apple calendar link
-const feed = ["BEGIN:VCALENDAR",
+const feed = ["BEGIN:VCALENDAR", "X-WR-CALNAME:home\\, fam", " ily",
   "BEGIN:VEVENT", "UID:a1", "SUMMARY:gym", "DTSTART;TZID=Europe/Berlin:20300326T170000", "DTEND;TZID=Europe/Berlin:20300326T180000",
   "RRULE:FREQ=WEEKLY;UNTIL=20300423T215959Z", "EXDATE;TZID=Europe/Berlin:20300409T170000",
   "BEGIN:VALARM", "DESCRIPTION:alarm text", "END:VALARM", "END:VEVENT",
@@ -76,12 +76,13 @@ Bun.serve({
     if (path === "/token") return Response.json({ access_token: "t", expires_in: 3600 });
     if (path === "/feed.ics") return new Response(feed);
     if (path === "/calendar/v3/users/me/calendarList")
-      return Response.json({ items: [{ id: "main", selected: true }, { id: "uni", selected: true }, { id: "off" }] });
+      return Response.json({ items: [{ id: "main", selected: true, summary: "me@example.com" }, { id: "uni", selected: true, summary: "x", summaryOverride: "uni" }, { id: "off" }] });
     if (path === "/calendar/v3/calendars/main/events") return Response.json({ items: [
       { id: "g1", summary: "dentist", start: { dateTime: "2030-03-05T09:00:00+01:00" }, end: { dateTime: "2030-03-05T10:00:00+01:00" } },
       { id: "g2", summary: "trip", start: { date: "2030-03-10" }, end: { date: "2030-03-12" } },
     ] });
     if (path === "/calendar/v3/calendars/uni/events") return Response.json({ items: [
+      { id: "u2", summary: "birthday, mum", start: { date: "2030-04-20" }, end: { date: "2030-04-21" } },
       { id: "u1", summary: "lecture", location: "room 1", start: { dateTime: "2030-05-07T10:00:00+02:00" }, end: { dateTime: "2030-05-07T12:00:00+02:00" } },
     ] });
     return Response.json({ items: [{ id: "x", summary: "hidden calendar", start: { date: "2030-05-07" } }] });
@@ -297,6 +298,10 @@ async function run() {
   check("a moved date moves", !(await day("2030-04-16")).includes("gym</span>") && (await day("2030-04-17")).includes("<b>19:00</b> gym moved"));
   check("a repeat ends", !(await day("2030-04-30")).includes("gym</span>"));
   check("yearly events and folded lines work", (await day("2030-04-20")).includes("birthday, mum"));
+  const named = (html, name) => html.includes(`<span class="small">${name}</span>`);
+  check("apple events carry their calendar name", named(await day("2030-04-02"), "home, family"));
+  check("google events carry their calendar name", named(may, "uni") && named(await day("2030-03-05"), "me"));
+  check("a shared event names both calendars", named(await day("2030-04-20"), "uni, home, family"));
   check("monthly repeats stop after their count", (await day("2030-04-26")).includes("rent") && !(await day("2030-05-31")).includes("rent"));
   check("alarm text is not the description", !(await day("2030-04-02")).includes("alarm text"));
 

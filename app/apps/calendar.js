@@ -65,7 +65,7 @@ function fmtClock(value, tz) {
 
 // ---- google and apple ----
 // one entry per day an event touches, limited to [from, to)
-function toDays(item, source, tz, from, to) {
+function toDays(item, source, calendar, tz, from, to) {
   const allDay = !item.start?.dateTime;
   let first, last, start = "all day", end = "all day";
   if (allDay) {
@@ -86,6 +86,7 @@ function toDays(item, source, tz, from, to) {
   for (let d = first < from ? from : first; d <= last && d < to; d = addDays(d, 1)) {
     out.push({
       key,
+      calendar,
       date: d,
       time: !allDay && d === first ? start : "",
       start,
@@ -115,12 +116,18 @@ async function cached(key, load) {
   }
 }
 
+// the main google calendar is named after the address, the part before the @ is enough
+const googleName = (x) => String(x.summaryOverride || x.summary || "").split("@")[0];
+// apple feeds carry their name in a header line, long ones are folded
+const feedName = (text) => (text.replace(/\r?\n[ \t]/g, "").match(/^X-WR-CALNAME:(.*)$/m)?.[1] || "")
+  .replace(/\\([,;\\])/g, "$1").trim();
+
 // every calendar ticked in google, including subscribed ones
 async function googleEvents(from, to, tz) {
   const list = await cached("list", async () =>
-    ((await gcal("/users/me/calendarList", {})).items || []).filter((x) => x.selected).map((x) => x.id));
-  const ids = list.value?.length ? list.value : [calendarId()];
-  const results = await Promise.all(ids.map(async (id) => {
+    ((await gcal("/users/me/calendarList", {})).items || []).filter((x) => x.selected).map((x) => ({ id: x.id, name: googleName(x) })));
+  const calendars = list.value?.length ? list.value : [{ id: calendarId(), name: "" }];
+  const results = await Promise.all(calendars.map(async ({ id, name }) => {
     const r = await cached(`${id} ${from} ${to} ${tz}`, async () => (await gcal(`/calendars/${encodeURIComponent(id)}/events`, {
       timeMin: localMidnight(from, tz).toISOString(),
       timeMax: localMidnight(to, tz).toISOString(),
@@ -128,7 +135,7 @@ async function googleEvents(from, to, tz) {
       orderBy: "startTime",
       maxResults: 250,
     })).items || []);
-    return { events: (r.value || []).flatMap((item) => toDays(item, id, tz, from, to)), error: r.error };
+    return { events: (r.value || []).flatMap((item) => toDays(item, id, name, tz, from, to)), error: r.error };
   }));
   return { events: results.flatMap((r) => r.events), error: list.error || results.find((r) => r.error)?.error || "" };
 }
@@ -144,7 +151,8 @@ async function appleEvents(url, n, from, to, tz) {
     return text;
   });
   const items = r.value ? icalEvents(r.value, tz, from, to) : [];
-  return { events: items.flatMap((item) => toDays(item, `apple ${n}`, tz, from, to)), error: r.error };
+  const name = feedName(r.value || "");
+  return { events: items.flatMap((item) => toDays(item, `apple ${n}`, name, tz, from, to)), error: r.error };
 }
 
 // events from other calendars between two local days
@@ -154,9 +162,13 @@ async function external(from, to) {
     ...(useGoogle ? [googleEvents(from, to, tz)] : []),
     ...feeds.map((url, n) => appleEvents(url, n, from, to, tz)),
   ]);
-  // the same event can arrive through two calendars
+  // the same event can arrive through two calendars, it shows once with both names
   const unique = new Map();
-  for (const e of results.flatMap((r) => r.events)) unique.set(`${e.date} ${e.time} ${e.title}`, e);
+  for (const e of results.flatMap((r) => r.events)) {
+    const id = `${e.date} ${e.time} ${e.title}`;
+    const names = [unique.get(id)?.calendar, e.calendar].filter(Boolean);
+    unique.set(id, { ...e, calendar: [...new Set(names.join(", ").split(", "))].join(", ") });
+  }
   return { events: [...unique.values()], error: results.map((r) => r.error).filter(Boolean).join(", ") };
 }
 
@@ -188,6 +200,7 @@ const dayHref = (d) => `/calendar?date=${d}`;
 
 const eventRow = (e) => `<a class="row" href="${esc(e.href)}">
 <span><b>${esc(e.time || "all day")}</b> ${esc(e.title)}</span>
+${e.calendar ? `<span class="small">${esc(e.calendar)}</span>` : ""}
 ${e.description ? `<span class="small">${esc(e.description.slice(0, 80))}</span>` : ""}</a>`;
 
 function gridCss() {
@@ -383,7 +396,7 @@ ${day.map(eventRow).join("") || `<div class="body small">no events</div>`}
       const item = events.find((e) => e.key === c.params[0] && e.date === date);
       if (!item) return c.redirect(dayHref(date));
       const body = `
-<div class="body small">${esc(fmtDay(date))} | start ${esc(item.start)} | end ${esc(item.end)}</div>
+<div class="body small">${esc(fmtDay(date))} | start ${esc(item.start)} | end ${esc(item.end)}${item.calendar ? ` | ${esc(item.calendar)}` : ""}</div>
 <div class="body"><b>${esc(item.title)}</b></div>
 ${item.location ? `<div class="panel">${esc(item.location)}</div>` : ""}
 ${item.description ? `<div class="panel"><pre>${esc(item.description)}</pre></div>` : ""}`;
