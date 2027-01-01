@@ -206,7 +206,7 @@ function minesPage(c) {
 <div class="body small">${status}</div>
 <div class="aline">${Object.keys(LEVELS).map((l) => `<a href="/games/mines?new=${l}">new ${l}</a>`).join(" | ")} | <a href="/games">games</a></div>
 <div class="body small">won: ${Object.keys(LEVELS).map((l) => `${l} ${m.wins[l]}`).join(", ")}</div>
-<div class="stretch">&nbsp;</div>`;
+${game.boom === null && !won(game) ? '<div class="stretch">&nbsp;</div>' : ""}`;
   // no action line on top: the board sits high, near where the pointer starts
   return c.send({ title: "minefield", body, noTop: true, css: minesCss() });
 }
@@ -250,7 +250,7 @@ function sudokuPage(c) {
 <div class="body small">${status}</div>
 <div class="aline">${levels.map((l) => `<a href="/games/sudoku?new=${l}">new ${l}</a>`).join(" | ")} | <a href="/games">games</a></div>
 <div class="body small">won: ${levels.map((l) => `${l} ${su.wins[l]}`).join(", ")}</div>
-<div class="stretch">&nbsp;</div>`);
+${solved(game.cells) ? "" : '<div class="stretch">&nbsp;</div>'}`);
 }
 
 // ---- routes ----

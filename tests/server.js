@@ -413,6 +413,9 @@ async function run() {
   check("a link of another game changes nothing", fields(await cal("/games/mines?g=old&c=0")).length === fields(swept).length);
   check("the hard board is taller", fields(await cal("/games/mines?new=hard")).length === 144);
   check("the page is wide enough for the cursor", closed.includes('class="stretch"'));
+  let field = await cal("/games/mines?new=easy");
+  for (let i = 0; i < 81 && !field.includes("boom, you hit") && !field.includes("cleared, you win"); i++) field = await cal(fields(field).at(-1));
+  check("a finished board has no cursor", !field.includes('class="stretch"'));
 
   // sudoku
   const cellLinks = (html) => [...html.matchAll(/href="(\/games\/sudoku\?g=\w+&amp;c=\d+)"/g)].map((m) => m[1].replaceAll("&amp;", "&"));
