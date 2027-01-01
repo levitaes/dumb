@@ -1,190 +1,294 @@
-// maps.js: directions for two places, tuned for a keypad.
-// every place is either picked from the saved list or typed once, and
-// once typed, it is saved and never typed again.
-//   /maps          home: named train routes + new trip + places
-//   /maps/new      pick two places: type a new one on top, list below
-//   /maps/summary  from -> to, mode dropdown, go, swap/change,
-//                  expandable to the full gdir flag surface
-//   /maps/go       saves places and renders the directions
-//   /maps/places   the saved-place list (add/remove)
-// gdir (gdir.telae.net) does the routing and geocoding itself.
+// maps.js: daily trains and saved places, tuned for a keypad.
+// A place is picked once from a list that shows where it is, and is then kept
+// as a full address with its position, so nothing is guessed again later.
+//   /maps         daily trains on top, saved places below
+//   /maps/train   the next connections of one daily train
+//   /maps/from    where a trip to a place starts
+//   /maps/go      directions between two places
+//   /maps/find    search for a new place
+// gdir (gdir.telae.net) gives the train and bus connections. Geoapify finds
+// places, draws the pictures and plans walking, cycling and driving.
 import { esc } from "../lib/page.js";
 import { settings } from "../lib/settings.js";
-import { qs, fetchBuf, fetchText } from "../lib/web.js";
-import { connection, clock, gap, place } from "../lib/transit.js";
+import { qs, fetchText } from "../lib/web.js";
+import { connection, clock, gap, place as shortStop } from "../lib/transit.js";
 
 export const path = "/maps";
 export const meta = { desc: "directions" };
 
-const MODES = ["transit", "driving", "bicycling", "walking"];
-const FLAGS = ["rail", "train", "tram", "subway", "bus", "walking_substeps", "multiple_routes"];
-const TRAIN_FLAGS = ["train", "bus", "tram", "rail", "subway", "multiple_routes"];
-const MAP_CACHE = new Map();
-const MAP_TTL = 10 * 60 * 1000;
-// recent results, so opening a connection shows the same data as the list
-const PAGE_CACHE = new Map();
-const PAGE_TTL = 3 * 60 * 1000;
-// the tests point this at a local stand in
+const MODES = { transit: "train and bus", walk: "walk", bicycle: "bike", drive: "car" };
+const FLAGS = ["rail", "train", "tram", "subway", "bus", "multiple_routes"];
+const W = 220, H = 230;
+// the tests point these at local stand ins
 const GDIR = process.env.GDIR_URL || "https://gdir.telae.net/gdir/";
+const GEO = process.env.GEOAPIFY_URL || "https://api.geoapify.com";
+const TILES = process.env.GEOAPIFY_URL || "https://maps.geoapify.com";
+const KEY = () => process.env.GEOAPIFY_API_KEY || "";
+
+// ---- a place travels in the address as lat;lon;name;address ----
+const clean = (s) => String(s ?? "").replace(/[;\s]+/g, " ").trim().slice(0, 160);
+const token = (p) => [p.lat ?? "", p.lon ?? "", clean(p.name), clean(p.address)].join(";");
+function parse(t) {
+  const [lat, lon, name, address] = String(t || "").split(";");
+  if (!address) return null;
+  const at = lat !== "" && lon !== "" && Number.isFinite(Number(lat)) && Number.isFinite(Number(lon));
+  return { lat: at ? Number(lat) : null, lon: at ? Number(lon) : null, name: clean(name) || clean(address), address: clean(address) };
+}
+const url = (page, params) => `${path}${page}?${qs(params)}`;
 
 // ---- state (lives in the "maps" settings section) ----
 const state = () => settings.get("maps");
 const saveState = (patch) => settings.set("maps", patch);
+// a place saved as plain text has only a name until it is looked up
+const filled = (p) => ({ ...p, address: p.address || p.name });
+const saved = () => (state().places || []).map(filled);
+const trains = () => (state().routes || []).filter((r) => r.name && r.from && r.to);
 
-// seed + migrate: place names from the named train routes seed the
-// saved-place list
-(function ensureSeeds() {
-  const m = state();
-  if ((m.places || []).length) return;
-  const places = [];
-  for (const r of m.routes || []) {
-    for (const p of [r.from, r.to]) {
-      if (p && !places.some((x) => x.name.toLowerCase() === String(p).toLowerCase())) {
-        places.push({ name: String(p) });
-      }
-    }
-  }
-  if (places.length) saveState({ places });
-})();
+// ---- small bounded cache ----
+function cache(max, ttl) {
+  const map = new Map();
+  return async (key, make) => {
+    const hit = map.get(key);
+    if (hit && Date.now() - hit.ts < ttl) return hit.value;
+    const value = await make();
+    map.delete(key);
+    map.set(key, { ts: Date.now(), value });
+    if (map.size > max) map.delete(map.keys().next().value);
+    return value;
+  };
+}
+const found = cache(30, 10 * 60000);
+const directions = cache(10, 3 * 60000);
+const planned = cache(10, 10 * 60000);
+const pictures = cache(20, 10 * 60000);
 
-function ensurePlace(name) {
-  const clean = String(name || "").trim();
-  if (!clean) return;
-  const places = state().places || [];
-  if (!places.some((p) => p.name.toLowerCase() === clean.toLowerCase())) {
-    places.push({ name: clean });
-    saveState({ places });
-  }
+// ---- geoapify ----
+async function geo(link, options) {
+  if (!KEY()) throw new Error("GEOAPIFY_API_KEY is missing");
+  let r;
+  // the link holds the key, so no error from here may show it
+  try { r = await fetch(link, { ...options, signal: AbortSignal.timeout(15000) }); }
+  catch { throw new Error("the map service did not answer"); }
+  if (!r.ok) throw new Error(`the map service said ${r.status}`);
+  return r;
+}
+const ask = async (what, params) => (await geo(`${GEO}/v1/${what}?${qs({ ...params, apiKey: KEY() })}`)).json();
+
+// ---- finding places ----
+const country = () => (state().country || "de").trim().slice(0, 2).toLowerCase();
+
+// what "near" means: where the last trip started, or the town of the weather app
+function near() {
+  const last = parse(state().last);
+  if (last?.lat != null) return last;
+  const w = settings.get("weather");
+  return { lat: Number(w.latitude), lon: Number(w.longitude) };
 }
 
-// ---- gdir ----
-function gdirUrl(origin, destination, mode, country, flags = {}) {
-  const params = qs({
-    country: country || state().country || "de",
-    origin,
-    destination,
-    mode_of_travel: mode,
+function km(a, b) {
+  const r = Math.PI / 180, dy = (b.lat - a.lat) * r, dx = (b.lon - a.lon) * r * Math.cos(((a.lat + b.lat) / 2) * r);
+  return Math.sqrt(dx * dx + dy * dy) * 6371;
+}
+
+const flat = (s) => String(s || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+// looks nearby and in the whole country. Towns with exactly that name come
+// first, then everything within 30 km, then the rest.
+function search(text) {
+  const from = near();
+  return found(`${flat(text)}|${from.lat.toFixed(2)},${from.lon.toFixed(2)}`, async () => {
+    const within = (filter) => ask("geocode/autocomplete", {
+      text, filter, bias: `proximity:${from.lon},${from.lat}`, limit: 5, format: "json",
+    });
+    const [close, wide] = await Promise.all([
+      within(`circle:${from.lon},${from.lat},30000`),
+      within(`countrycode:${country()}`),
+    ]);
+    const seen = new Set();
+    const all = [...(close.results || []), ...(wide.results || [])].map((x) => {
+      const street = [x.street, x.housenumber].filter(Boolean).join(" ");
+      const town = ["city", "suburb", "district"].includes(x.result_type);
+      const name = clean(town ? x.address_line1.replace(/^\d{4,5} /, "") : x.name || street || x.address_line1);
+      return {
+        lat: Number(x.lat.toFixed(5)), lon: Number(x.lon.toFixed(5)), name, address: clean(x.formatted),
+        where: clean([x.name && street, [x.postcode, x.city].filter(Boolean).join(" ")].filter(Boolean).join(", ")),
+        away: km(from, x),
+        exact: town && [x.name, x.city, x.suburb, name].some((n) => flat(n) === flat(text) || flat(n).startsWith(`${flat(text)} `)),
+      };
+    }).filter((p) => {
+      const id = flat(p.address);
+      return p.address && !seen.has(id) && seen.add(id);
+    });
+    const rank = (p) => (p.exact ? 0 : p.away <= 30 ? 1 : 2);
+    return all.sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? a.away - b.away : 0)).slice(0, 6);
   });
-  for (const f of FLAGS) if (flags[f] === "on") params.set(f, "on");
-  return `${GDIR}?${params.toString()}`;
 }
 
-// ---- gdir parsing ----
-const NAMED_ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0" };
-const decodeEnt = (s) =>
-  String(s || "").replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => {
-    if (e[0] === "#") {
-      const code = e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-      try { return Number.isFinite(code) ? String.fromCodePoint(code) : m; } catch { return m; }
-    }
-    return NAMED_ENT[e.toLowerCase()] ?? m;
-  });
-
-const gdirText = (s) =>
-  decodeEnt(String(s || "").replace(/<br\s*\/?>/gi, " ").replace(/<[^>]*>/g, ""))
-    .replace(/\s+/g, " ").trim();
-
-// pull the resolved origin/destination out of a gdir result heading
-function parseEndpoints(title) {
-  const s = String(title || "").trim();
-  const i = s.indexOf(" -> ");
-  if (i < 0) return null;
-  const left = s.slice(0, i).trim();
-  let to = s.slice(i + 4).trim().replace(/\s+[\d.,]+\s*(?:km|m)\s*$/i, "").trim();
-  let from = left
-    .replace(/^\d{1,2}:\d{2}(?::\d{2})?\s*(?:[ap]m)?\s*-\s*\d{1,2}:\d{2}(?::\d{2})?\s*(?:[ap]m)?\s*/i, "")
-    .replace(/^(?:\d+\s*(?:days?|d|hours?|hrs?|h|minutes?|mins?|m)\s*)+/i, "")
-    .replace(/^\([a-z]+\)\s*/i, "")
-    .trim();
-  if (!from || !to || from.length > 200 || to.length > 200) return null;
-  return { from, to };
+// places saved as plain text are looked up once and keep their name
+async function lookUpSaved() {
+  for (const p of (state().places || []).filter((x) => !x.address)) {
+    let hit;
+    // without an answer the place stays as it is and is tried again later
+    try { hit = (await search(p.name))[0]; } catch { return; }
+    const full = hit
+      ? { name: clean(p.name).replace(/^\d{5} /, ""), address: hit.address, lat: hit.lat, lon: hit.lon }
+      : { name: p.name, address: p.name };
+    saveState({ places: (state().places || []).map((x) => (!x.address && x.name === p.name ? full : x)) });
+  }
 }
 
-function parseGdir(html) {
-  const routes = [];
-  const re = /<h2[^>]*>([\s\S]*?)<\/h2>\s*<ul[^>]*>([\s\S]*?)<\/ul>/gi;
-  let m;
-  while ((m = re.exec(html))) {
-    const steps = [];
-    const liRe = /<li[^>]*>([\s\S]*?)<\/li>/gi;
-    let li;
-    while ((li = liRe.exec(m[2]))) {
-      const raw = li[1].trim();
-      const sm = raw.match(/^<strong[^>]*>([\s\S]*?)<\/strong>\s*([\s\S]*)$/i);
-      steps.push(sm
-        ? { head: gdirText(sm[1]), text: gdirText(sm[2]) }
-        : { head: "", text: gdirText(raw) });
-    }
-    const title = gdirText(m[1]);
-    routes.push({ title, steps, ends: parseEndpoints(title) });
-  }
-  let notices = "";
-  const nm = html.match(/<h1[^>]*>\s*Transport and Copyright Notices\s*<\/h1>\s*<p[^>]*>([\s\S]*?)<\/p>/i);
-  if (nm) {
-    notices = decodeEnt(nm[1].replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]*>/g, ""))
-      .split("\n").map((s) => s.trim()).filter(Boolean).join("\n");
-  }
-  let message = "";
-  if (!routes.length) {
-    const bm = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
-    message = gdirText(bm ? bm[1] : html) || "no directions found";
-  }
-  return { routes, notices, message };
+// a place without a position is looked up when a picture or way needs one
+async function located(p) {
+  if (p.lat != null) return p;
+  const hit = (await search(p.address))[0];
+  if (!hit) throw new Error(`could not find ${p.address}`);
+  return { ...p, lat: hit.lat, lon: hit.lon };
 }
 
-// ---- rendering ----
-// train names stand out wherever they appear
-const TRAINS = /\b((?:ICE|IC|EC|RE|RB|Re|Rb|Ice)\s?\d+|[SU]\d+)\b/g;
-const hotTrains = (escaped) => escaped.replace(TRAINS, (n) => `<span class="hot">${n.toUpperCase()}</span>`);
-const lineName = (r) => (r.train ? `<span class="hot">${esc(r.name)}</span>` : esc(r.name));
+// ---- pieces of a page ----
+const row = (href, name, note = "") => `<a class="row" href="${esc(href)}"><b>${esc(name)}</b>${note ? `<span class="small">${esc(note)}</span>` : ""}</a>`;
+const note = (t) => `<div class="body small">${esc(t)}</div>`;
+const line = (links) => `<div class="aline">${links.map(([l, u]) => `<a href="${esc(u)}">${esc(l)}</a>`).join(" | ")}</div>`;
+const heading = (text) => `<div class="head"><b>${esc(text)}</b></div>`;
+const short = (p) => p.address.replace(/, Germany$/, "");
+const searchForm = (label, to) => `<form method="get" action="${path}/find">
+${to ? `<input type="hidden" name="to" value="${esc(to)}">` : ""}<label>${esc(label)}</label><input type="text" name="q">
+<input type="submit" value="find"></form>`;
 
 function css() {
   const ui = settings.get("ui");
-  return `.hot{color:${ui.accent};font-weight:bold;}.head{padding:2px 10px 6px;}
+  return `.hot{color:${ui.accent};font-weight:bold;}.head{padding:4px 10px;}
 .t{display:flex;padding:3px 10px;}.t b{width:4em;flex:none;}
-.leg{padding:1px 10px 1px calc(10px + 4em);}.walk{padding:3px 10px;}`;
+.leg{padding:1px 10px 1px calc(10px + 4em);}.walk{padding:3px 10px;}
+.front .row{min-height:0;padding:5px 10px;}
+.part{color:${ui.accent};font-size:0.79em;padding:6px 10px 2px;border-bottom:1px solid ${ui.accent};}`;
+}
+const send = (c, title, body, actions = [["maps", path]]) => c.send({ title, body, actions, css: css() });
+
+// train names stand out wherever they appear
+const TRAINS = /\b((?:ICE|IC|EC|RE|RB|Re|Rb|Ice)\s?\d+|[SU]\d+)\b/g;
+const hot = (text) => esc(text).replace(TRAINS, (n) => `<span class="hot">${n.toUpperCase()}</span>`);
+const lineName = (r) => (r.train ? `<span class="hot">${esc(r.name)}</span>` : esc(r.name));
+
+// ---- front page ----
+// the daily trains only lead to their connections, everything else starts
+// from a saved place
+async function home(c) {
+  await lookUpSaved();
+  const places = saved(), daily = trains();
+  const part = (label) => `<div class="part">${label}</div>`;
+  const body = `<div class="front">` +
+    (daily.length ? part("transit") + daily.map((r, n) => row(`${path}/train?n=${n}`, r.name)).join("") : "") +
+    part("where to?") +
+    (places.length ? places.map((p) => row(url("/from", { to: token(p) }), p.name)).join("") : note("no saved places yet")) +
+    line([["new place", `${path}/new`], ...(places.length ? [["edit places", `${path}/edit`]] : [])]) + `</div>`;
+  return send(c, "maps", body, []);
 }
 
-// a route the reader does not understand, as gdir wrote it
-const plainRoute = (r) =>
-  `<div class="body"><b>${esc(r.title)}</b></div>` +
-  r.steps.map((s) => `<div class="row"><span>${s.head ? `<b>${esc(s.head)}</b> ` : ""}${hotTrains(esc(s.text))}</span></div>`).join("");
+// ---- saved places ----
+// the start of the last trip goes first, so it is the first thing to select
+const byLast = () => saved().sort((a, b) => (token(b) === state().last) - (token(a) === state().last));
 
-const heading = (ends) =>
-  ends ? `<div class="head"><b>${esc(place(ends.from))} -> ${esc(place(ends.to))}</b></div>` : "";
+function fromPage(c) {
+  const to = parse(c.q.get("to"));
+  if (!to) return c.redirect(path);
+  const body = heading(`to ${to.name}`) + note("from where?") +
+    byLast().filter((p) => p.address !== to.address)
+      .map((p) => row(url("/go", { from: token(p), to: token(to) }), p.name, short(p))).join("") +
+    searchForm("somewhere else", token(to));
+  return send(c, "from", body);
+}
 
+const newPage = (c) => send(c, "new place", searchForm("street or place, with the town"));
+
+function editPage(c) {
+  return send(c, "edit", note("select one to rename or remove it") +
+    saved().map((p) => row(url("/place", { p: token(p) }), p.name, short(p))).join(""));
+}
+
+async function findPage(c) {
+  const q = clean(c.q.get("q")).slice(0, 120), to = parse(c.q.get("to"));
+  if (!q) return c.redirect(path);
+  const list = await search(q);
+  const pick = (p) => (to ? url("/go", { from: token(p), to: token(to) }) : url("/place", { p: token(p) }));
+  const body = (list.length
+    ? list.map((p) => row(pick(p), p.name,
+      [p.where === p.name ? "" : p.where, p.away < 10 ? `${p.away.toFixed(1)} km` : `${Math.round(p.away)} km`].filter(Boolean).join(", "))).join("")
+    : note(`nothing found for ${q}. Try adding the town.`)) + searchForm("search again", to && token(to));
+  return send(c, "pick", body);
+}
+
+function placePage(c) {
+  const p = parse(c.q.get("p"));
+  if (!p) return c.redirect(path);
+  const t = token(p), isSaved = saved().some((x) => x.address === p.address);
+  let body = heading(short(p)) +
+    row(url("/from", { to: t }), "go there") +
+    `<form method="get" action="${path}/save"><input type="hidden" name="p" value="${esc(t)}">
+<label>name</label><input type="text" name="name" value="${esc(p.name)}"><input type="submit" value="${isSaved ? "rename" : "save"}"></form>`;
+  if (p.lat != null) body += picture({ b: t });
+  if (isSaved) body += line([["remove from saved", url("/remove", { p: t })]]);
+  return send(c, "place", body);
+}
+
+function keep(c) {
+  const p = parse(c.q.get("p"));
+  if (p) {
+    const full = { name: clean(c.q.get("name")) || p.name, address: p.address, ...(p.lat != null ? { lat: p.lat, lon: p.lon } : {}) };
+    const places = [...(state().places || [])];
+    // a renamed place stays where it was in the list
+    const at = places.findIndex((x) => filled(x).address === p.address);
+    if (at < 0) places.push(full);
+    else places[at] = full;
+    saveState({ places, ...(parse(state().last)?.address === p.address ? { last: token(full) } : {}) });
+  }
+  return c.redirect(path);
+}
+
+function remove(c) {
+  const p = parse(c.q.get("p"));
+  if (p) saveState({ places: (state().places || []).filter((x) => filled(x).address !== p.address) });
+  return c.redirect(path);
+}
+
+// ---- gdir ----
+const unEntity = (s) => s.replace(/&#(x?)([0-9a-f]+);/gi, (m, x, n) => {
+  try { return String.fromCodePoint(parseInt(n, x ? 16 : 10)); } catch { return m; }
+}).replace(/&(amp|lt|gt|quot|apos|nbsp);/g, (m, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " })[e]);
+const text = (s) => unEntity(String(s || "").replace(/<br\s*\/?>/gi, " ").replace(/<[^>]*>/g, "")).replace(/\s+/g, " ").trim();
+
+function readGdir(html) {
+  const routes = [...html.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>\s*<ul[^>]*>([\s\S]*?)<\/ul>/gi)].map((m) => ({
+    title: text(m[1]),
+    steps: [...m[2].matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)].map((li) => {
+      const s = li[1].trim().match(/^<strong[^>]*>([\s\S]*?)<\/strong>\s*([\s\S]*)$/i);
+      return s ? { head: text(s[1]), text: text(s[2]) } : { head: "", text: text(li[1]) };
+    }),
+  }));
+  const body = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+  return { routes, message: routes.length ? "" : text(body ? body[1] : "").slice(0, 300) || "no directions found" };
+}
+
+async function transit(from, to) {
+  const params = qs({ country: country(), origin: from, destination: to, mode_of_travel: "transit" });
+  for (const f of FLAGS) params.set(f, "on");
+  return readGdir(await directions(String(params), () => fetchText(`${GDIR}?${params}`, { timeout: 15000 })));
+}
+
+// ---- connections ----
 const spanText = (min) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`);
 
-function localMinutes() {
+function nowMinutes() {
   const tz = settings.get("weather").timezone || "Europe/Berlin";
   const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
     .format(new Date()).split(":").map(Number);
   return h * 60 + m;
 }
 
-function renderList(routes, detailHref) {
-  const now = localMinutes();
-  let counted = false, body = "";
-  for (const r of routes) {
-    const c = connection(r.steps);
-    if (!c) { body += plainRoute(r); continue; }
-    const wait = gap(now, c.leave);
-    let soon = "";
-    if (!counted && wait >= 0 && wait <= 120) {
-      counted = true;
-      soon = `, <span class="hot">${wait ? `leave in ${wait} min` : "leave now"}</span>`;
-    }
-    const changes = c.rides.length - 1;
-    body += `<a class="row" href="${esc(detailHref(c.key))}"><span><b>${clock(c.dep)} -> ${clock(c.arr)}</b> ${spanText((c.arr - c.dep + 1440) % 1440)}</span>
-<span class="small">${c.rides.map(lineName).join(" + ")}, ${changes ? `${changes} change${changes > 1 ? "s" : ""}` : "direct"}${soon}</span></a>`;
-  }
-  return body;
-}
-
-function renderConnection(c) {
+function connectionPage(one) {
   const at = (min, where) => `<div class="t"><b>${clock(min)}</b><span>${esc(where)}</span></div>`;
   let body = "", last = null, walked = 0;
-  for (const p of c.parts) {
+  for (const p of one.parts) {
     if (p.walk !== undefined) {
       body += `<div class="walk small">walk ${p.walk} min</div>`;
       walked += p.walk;
@@ -201,321 +305,198 @@ function renderConnection(c) {
   return body;
 }
 
-function mapPart(ends, map) {
-  if (!ends || !map) return "";
-  let out = "";
-  if (map.data) out += `<img class="photo" src="data:image/jpeg;base64,${map.data}" alt="map">`;
-  else if (map.href) out += `<div class="body"><a class="btn" href="${esc(map.href)}">map</a></div>`;
-  if (map.error) out += `<div class="err">${esc(map.error)}</div>`;
-  return out;
+function connectionList(routes, detail) {
+  const now = nowMinutes();
+  let counted = false;
+  return routes.map((r) => {
+    // a way on foot only needs one line
+    if (r.steps.length && r.steps.every((s) => /^walk to /i.test(s.text))) {
+      return note(`or walk all the way, ${r.steps[0].head.replace(/(\d)([a-z])/g, "$1 $2")}`);
+    }
+    const c = connection(r.steps);
+    // anything the reader does not understand is shown as it came
+    if (!c) return `<div class="body"><b>${esc(r.title)}</b></div>${r.steps.map((s) => `<div class="body">${esc(s.head)} ${hot(s.text)}</div>`).join("")}`;
+    const wait = gap(now, c.leave);
+    let soon = "";
+    if (!counted && wait >= 0 && wait <= 120) {
+      counted = true;
+      soon = `, <span class="hot">${wait ? `leave in ${wait} min` : "leave now"}</span>`;
+    }
+    const changes = c.rides.length - 1;
+    return `<a class="row" href="${esc(detail(c.key))}"><span><b>${clock(c.dep)} -> ${clock(c.arr)}</b> ${spanText((c.arr - c.dep + 1440) % 1440)}</span>
+<span class="small">${c.rides.map(lineName).join(" + ")}, ${changes ? `${changes} change${changes > 1 ? "s" : ""}` : "direct"}${soon}</span></a>`;
+  }).join("");
 }
 
-async function gdirPage(url, fresh) {
-  const hit = PAGE_CACHE.get(url);
-  if (!fresh && hit && Date.now() - hit.ts < PAGE_TTL) return hit.html;
-  const html = await fetchText(url, { timeout: 15000 });
-  PAGE_CACHE.delete(url);
-  PAGE_CACHE.set(url, { ts: Date.now(), html });
-  if (PAGE_CACHE.size > 10) PAGE_CACHE.delete(PAGE_CACHE.keys().next().value);
-  return html;
-}
-
-async function directionsPage(c, from, to, mode, flags) {
-  const country = state().country;
-  const url = gdirUrl(from, to, mode, country, flags);
+// the list of connections, or the one that was selected
+async function connections(c, { from, to, head, here, title }) {
   const pick = c.q.get("pick");
-  const listParams = new URLSearchParams(c.q);
-  listParams.delete("pick");
-  listParams.delete("map");
-  const listHref = `/maps/go?${listParams}`;
-  const actions = [["maps", "/maps"]];
-  let body;
+  const { routes, message } = await transit(from, to);
+  const chosen = pick && routes.map((r) => connection(r.steps)).find((x) => x?.key === pick);
+  if (chosen) return { chosen: send(c, "connection", head + connectionPage(chosen), [["maps", path], ["back", here]]) };
+  const gone = pick ? note("that connection is gone, here are the current ones") : "";
+  const detail = (key) => `${here}&pick=${encodeURIComponent(key)}`;
+  return { title, body: head + gone + (routes.length ? connectionList(routes, detail) : note(message)) };
+}
+
+async function trainPage(c) {
+  const n = Number(c.q.get("n")), r = trains()[n];
+  if (!r) return c.redirect(path);
+  const head = heading(`${shortStop(r.from)} -> ${shortStop(r.to)}`);
+  let body = head;
   try {
-    const html = await gdirPage(url, !pick);
-    const { routes, notices, message } = parseGdir(html);
-    const ends = routes.map((r) => r.ends).find(Boolean);
-    const chosen = pick && routes.map((r) => connection(r.steps)).find((x) => x?.key === pick);
-    if (chosen) {
-      actions.push(["back", listHref]);
-      body = heading(ends) + renderConnection(chosen);
-    } else if (!routes.length) {
-      body = `<div class="body">${esc(message)}</div>`;
+    const out = await connections(c, { from: r.from, to: r.to, head, here: `${path}/train?n=${n}`, title: "transit" });
+    if (out.chosen) return out.chosen;
+    body = out.body;
+  } catch (e) {
+    body += `<div class="err">${esc(String(e?.message || e))}</div>`;
+  }
+  return send(c, "transit", body);
+}
+
+// ---- walking, cycling and driving ----
+async function road(from, to, mode) {
+  const a = await located(from), b = await located(to);
+  const waypoints = `${a.lat},${a.lon}|${b.lat},${b.lon}`;
+  return planned(`${waypoints}|${mode}`, async () => {
+    const f = (await ask("routing", { waypoints, mode })).features?.[0];
+    if (!f) throw new Error("no way found");
+    return {
+      metres: f.properties.distance,
+      seconds: f.properties.time,
+      steps: (f.properties.legs || []).flatMap((l) => l.steps || []).map((s) => ({ metres: s.distance, text: s.instruction?.text || "" })),
+      points: f.geometry.coordinates.flat(),
+    };
+  });
+}
+const far = (m) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`);
+
+// ---- directions between two places ----
+function ends(c) {
+  const from = parse(c.q.get("from"));
+  const to = parse(c.q.get("to"));
+  const mode = Object.hasOwn(MODES, c.q.get("mode")) ? c.q.get("mode") : "transit";
+  return { from, to, mode };
+}
+
+async function goPage(c) {
+  const { from, to, mode } = ends(c);
+  if (!to) return c.redirect(path);
+  if (!from) return c.redirect(url("/from", { to: token(to) }));
+  // remembered only for a saved start, to offer it first next time
+  if (state().last !== token(from) && saved().some((p) => token(p) === token(from))) saveState({ last: token(from) });
+  const here = { from: token(from), to: token(to), mode };
+  const head = heading(`${shortStop(from.name)} -> ${shortStop(to.name)}`);
+  let body = head;
+  try {
+    if (mode === "transit") {
+      const out = await connections(c, { from: from.address, to: to.address, head, here: url("/go", here), title: "go" });
+      if (out.chosen) return out.chosen;
+      body = out.body;
     } else {
-      let map = null;
-      if (c.q.get("map") !== "1") map = { href: `${listHref}&map=1` };
-      else if (ends) {
-        try {
-          map = { data: (await getStaticMap(ends.from, ends.to, country)).toString("base64") };
-        } catch (e) {
-          map = { error: `map unavailable: ${String(e?.message || e)}` };
-        }
-      }
-      body = (pick ? `<div class="body small">that connection is gone, here are the current ones</div>` : "") +
-        heading(ends) +
-        renderList(routes, (key) => `${listHref}&pick=${encodeURIComponent(key)}`) +
-        mapPart(ends, map) +
-        `<div class="body small"><a href="${esc(url)}">open in gdir</a></div>` +
-        (notices ? `<div class="body small">${esc(notices.replace(/[\u2013\u2014]/g, "-").replace(/\u00a9/g, "(c)")).replace(/\n/g, "<br>")}</div>` : "");
+      const r = await road(from, to, mode);
+      body += `<div class="body"><b>${spanText(Math.max(1, Math.round(r.seconds / 60)))}</b>, ${far(r.metres)}</div>` +
+        picture(here) +
+        r.steps.map((s) => `<div class="body">${esc(s.text)}${s.metres >= 10 ? ` <span class="small">${far(s.metres)}</span>` : ""}</div>`).join("");
     }
   } catch (e) {
-    body = `<div class="err">${esc(String(e?.message || e))}</div>`;
+    body += `<div class="err">${esc(String(e?.message || e))}</div>`;
   }
-  return c.send({ title: "directions", body, actions, css: css() });
+  // everything else waits below the answer
+  if (mode === "transit") body += row(url("/map", here), "show map");
+  body += line(Object.entries(MODES).filter(([m]) => m !== mode).map(([m, label]) => [label, url("/go", { ...here, mode: m })]));
+  body += line([["swap", url("/go", { from: here.to, to: here.from, mode })], ["save goal", url("/place", { p: here.to })]]);
+  return send(c, "go", body);
 }
 
-// ---- pages ----
-const modeSelect = (name, current) =>
-  `<select name="${esc(name)}">${MODES.map((m) => `<option value="${m}"${m === current ? " selected" : ""}>${m}</option>`).join("")}</select>`;
+// ---- the map ----
+const picture = (params) => `<img class="photo" src="${esc(url("/img", params))}" width="${W}" height="${H}" style="width:${W}px" alt="map">
+<div class="body small">Powered by Geoapify.${params.b ? "" : " A is the start, B the goal."}</div>`;
 
-function homePage(c) {
-  const routes = state().routes || [];
-  let body = `<div class="body small">saved train connections</div>`;
-  if (!routes.length) {
-    body += `<div class="body small">no trains - add some under settings > maps</div>`;
+const zoomStep = (c) => Math.max(-4, Math.min(4, Number(c.q.get("z")) || 0));
+
+function mapPage(c) {
+  const { from, to, mode } = ends(c);
+  if (!from || !to) return c.redirect(path);
+  const view = ["a", "b"].includes(c.q.get("view")) ? c.q.get("view") : "";
+  const zoom = zoomStep(c);
+  const here = { from: token(from), to: token(to), mode };
+  const at = (v, z) => url("/map", { ...here, view: v, z: z || "" });
+  const links = [
+    ["closer", at(view, zoom + 1)], ["wider", at(view, zoom - 1)],
+    ...[["", "whole way"], ["a", "start"], ["b", "goal"]].filter(([v]) => v !== view).map(([v, l]) => [l, at(v, 0)]),
+  ];
+  return send(c, "map", line(links) + picture({ ...here, view, z: zoom || "" }), [["maps", path], ["back", url("/go", here)]]);
+}
+
+// where a position lands on the world map, 0 to 1 in both directions
+const mx = (p) => (p.lon + 180) / 360;
+const my = (p) => (1 - Math.asinh(Math.tan((p.lat * Math.PI) / 180)) / Math.PI) / 2;
+
+// the centre and zoom that show all points, clear of the credit along the
+// bottom. Map tiles are 512 wide.
+function fit(points) {
+  const xs = points.map(mx), ys = points.map(my);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const zoom = Math.min(16, Math.log2(Math.min((W - 40) / ((x1 - x0 || 1e-9) * 512), (H - 90) / ((y1 - y0 || 1e-9) * 512))));
+  const y = (y0 + y1) / 2 + 10 / (512 * 2 ** zoom);
+  return { zoom, center: { lon: ((x0 + x1) / 2) * 360 - 180, lat: (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI } };
+}
+
+function draw(a, b, points, view, offset) {
+  const one = view === "a" ? a : view === "b" ? b : null;
+  const frame = one || !a ? { zoom: 15, center: { lon: (one || b).lon, lat: (one || b).lat } } : fit([a, b, ...points]);
+  const pin = (p, letter, color) => ({ lat: p.lat, lon: p.lon, color, text: letter, size: "small" });
+  const request = {
+    style: "osm-bright", width: W, height: H, format: "jpeg", attribution: "mandatory",
+    center: frame.center, zoom: Math.max(3, Math.min(18, frame.zoom + offset)),
+    markers: [...(a ? [pin(a, "A", "#007a00")] : []), pin(b, "B", "#c00000")],
+  };
+  if (points.length > 1) {
+    // enough points for a small screen
+    const step = Math.max(1, Math.ceil(points.length / 200));
+    const few = points.filter((_, i) => i % step === 0 || i === points.length - 1);
+    request.geometries = [{ type: "polyline", linecolor: "#0050d0", linewidth: 4, value: few.map(({ lon, lat }) => ({ lon, lat })) }];
   }
-  // the named train routes, one tap opens its directions with the
-  // exact parameter set transit always used
-  for (const r of routes) {
-    if (!r.name || !r.from || !r.to) continue;
-    const link = `/maps/go?${new URLSearchParams({
-      from: r.from, to: r.to, mode: "transit", trains: "1",
-    })}`;
-    body += `<a class="row" href="${esc(link)}">
-<b>${esc(r.name)}</b>
-<span class="small">${esc(r.from)} -> ${esc(r.to)}</span></a>`;
-  }
-  return c.send({
-    title: "maps",
-    body,
-    actions: [
-      ["new trip", "/maps/new"],
-      ["places", "/maps/places"],
-    ],
+  return pictures(JSON.stringify(request), async () => {
+    const r = await geo(`${TILES}/v1/staticmap?${qs({ apiKey: KEY() })}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request),
+    });
+    return Buffer.from(await r.arrayBuffer());
   });
 }
 
-// one step of the two-place picker: type a new place on top, the saved
-// list below. both slots are plain query params, so a typed place and a
-// picked place are the same thing to the next step.
-function pickerPage(c) {
-  const m = state();
-  const from = (c.q.get("from") || "").trim();
-  const to = (c.q.get("to") || "").trim();
-  if (from && to) {
-    return c.redirect(`/maps/summary?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+// one picture: a single place (b), or a trip from A to B
+async function image(c) {
+  try {
+    const { from, to, mode } = ends(c);
+    const alone = !c.q.get("to");
+    const goal = alone ? parse(c.q.get("b")) : to;
+    if (!goal) return new Response("not found", { status: 404 });
+    const b = await located(goal);
+    const a = alone || !from ? null : await located(from);
+    let points = [];
+    if (a && mode !== "transit") points = (await road(a, b, mode)).points.map(([lon, lat]) => ({ lon, lat }));
+    const body = await draw(a, b, points, c.q.get("view"), zoomStep(c));
+    return new Response(body, { headers: { "Content-Type": "image/jpeg", Connection: "close" } });
+  } catch (e) {
+    console.log("maps picture:", String(e?.message || e));
+    return new Response("no picture", { status: 502 });
   }
-
-  const step = from ? "to" : "from";
-  let body = `
-<form method="get" action="/maps/new">
-${from ? `<input type="hidden" name="from" value="${esc(from)}">` : ""}
-${to ? `<input type="hidden" name="to" value="${esc(to)}">` : ""}
-<input type="text" name="${esc(step)}">
-<input type="submit" value="add">
-</form>
-<div class="body small">known places</div>`;
-
-  let places = [...(m.places || [])].reverse();
-  const skip = step === "to" ? from : to;
-  if (skip) {
-    const cur = String(skip).trim().toLowerCase();
-    places = places.filter((p) => String(p.name).trim().toLowerCase() !== cur);
-  }
-  if (!places.length) body += `<div class="body small">none yet</div>`;
-  for (const p of places) {
-    const link =
-      step === "to"
-        ? `/maps/new?from=${encodeURIComponent(from)}&to=${encodeURIComponent(p.name)}`
-        : `/maps/new?from=${encodeURIComponent(p.name)}${to ? `&to=${encodeURIComponent(to)}` : ""}`;
-    body += `<a class="row" href="${esc(link)}"><b>${esc(p.name)}</b></a>`;
-  }
-  return c.send({ title: step, body, actions: [["maps", "/maps"]] });
 }
 
-function summaryPage(c, adv) {
-  const from = (c.q.get("from") || "").trim();
-  const to = (c.q.get("to") || "").trim();
-  if (!from || !to) return c.redirect("/maps");
-  const m = state();
-  // default mode is always transit
-  const mode = MODES.includes(c.q.get("mode")) ? c.q.get("mode") : "transit";
-
-  let body = `
-<div class="body"><b>${esc(from)}</b> -> <b>${esc(to)}</b></div>
-<div class="body small">searched as ${esc(from)} -> ${esc(to)} | country ${esc(m.country || "-")}</div>`;
-
-  const flagCheck = (f, on) =>
-    `<div class="field"><label>${esc(f.replace(/_/g, " "))}</label>
-<input type="checkbox" name="${esc(f)}" value="on"${on ? " checked" : ""}></div>`;
-
-  if (adv) {
-    const flags = m.flags || {};
-    body += `
-<form method="post" action="/maps/advgo">
-<input type="hidden" name="from" value="${esc(from)}">
-<input type="hidden" name="to" value="${esc(to)}">
-<div class="field"><label>mode</label>${modeSelect("mode", mode)}</div>
-${FLAGS.map((f) => flagCheck(f, flags[f] === "on")).join("")}
-<input type="submit" value="go">
-</form>`;
-  } else {
-    body += `
-<form method="get" action="/maps/go">
-<input type="hidden" name="from" value="${esc(from)}">
-<input type="hidden" name="to" value="${esc(to)}">
-<div class="field"><label>mode</label>${modeSelect("mode", mode)}</div>
-<input type="submit" value="go">
-</form>`;
-  }
-
-  const swapUrl = `/maps/summary?from=${encodeURIComponent(to)}&to=${encodeURIComponent(from)}&mode=${esc(mode)}`;
-  const advUrl = `/maps/summary?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&mode=${esc(mode)}&adv=${adv ? "0" : "1"}`;
-  // rare actions stay at the bottom, same dim style as the top line
-  body += `
-<div class="aline"><a href="${esc(swapUrl)}">swap</a> | <a href="/maps/new?from=${encodeURIComponent(from)}">change to</a> | <a href="/maps/new?to=${encodeURIComponent(to)}">change from</a> | <a href="${esc(advUrl)}">advanced</a></div>`;
-  return c.send({
-    title: "trip",
-    body,
-    actions: [["maps", "/maps"]],
-  });
-}
-
-function placesPage(c) {
-  const places = state().places || [];
-  let body = `
-<form method="post" action="/maps/places">
-<label>add place</label><input type="text" name="name">
-<input type="submit" value="add">
-</form>`;
-  if (!places.length) body += `<div class="body small">no places yet</div>`;
-  places.forEach((p, i) => {
-    body += `<a class="row" href="/maps/places?del=${i}"><b>${esc(p.name)}</b>
-<span class="small">tap to remove</span></a>`;
-  });
-  return c.send({ title: "places", body, actions: [["maps", "/maps"]] });
-}
+// ---- routes ----
+const guard = (fn) => async (c) => {
+  try { return await fn(c); } catch (e) { return send(c, "maps", `<div class="err">${esc(String(e?.message || e))}</div>`); }
+};
+const get = (page, fn) => ({ method: "GET", pattern: path + page, fn: guard(fn) });
+const back = (page) => get(page, (c) => c.redirect(path));
 
 export const routes = [
-  { method: "GET", pattern: "/maps", fn: (c) => homePage(c) },
-
-  { method: "GET", pattern: "/maps/trains", fn: (c) => c.redirect("/maps") },
-  { method: "GET", pattern: "/maps/transit", fn: (c) => c.redirect("/maps") },
-
-  { method: "GET", pattern: "/maps/new", fn: (c) => pickerPage(c) },
-
-  {
-    method: "GET",
-    pattern: "/maps/summary",
-    fn: (c) => summaryPage(c, c.q.get("adv") === "1"),
-  },
-
-  {
-    // saves the places and renders the text directions on our own page
-    method: "GET",
-    pattern: "/maps/go",
-    fn: async (c) => {
-      const from = (c.q.get("from") || "").trim();
-      const to = (c.q.get("to") || "").trim();
-      if (!from || !to) return c.redirect("/maps");
-      const mode = MODES.includes(c.q.get("mode")) ? c.q.get("mode") : "transit";
-      const m = state();
-      const trains = c.q.get("trains") === "1";
-      const adv = c.q.get("adv") === "1";
-      const flags = adv
-        ? (m.flags || {})
-        : trains
-          ? Object.fromEntries(TRAIN_FLAGS.map((f) => [f, "on"]))
-          : {};
-      // the train connections on the home screen are not new places
-      if (!trains) {
-        ensurePlace(from);
-        ensurePlace(to);
-      }
-      return directionsPage(c, from, to, mode, flags);
-    },
-  },
-
-  {
-    // advanced go: save the remembered gdir flags, then reuse the go page
-    method: "POST",
-    pattern: "/maps/advgo",
-    fn: async (c) => {
-      const from = ((await c.f("from")) || "").trim();
-      const to = ((await c.f("to")) || "").trim();
-      if (!from || !to) return c.redirect("/maps");
-      const mode = MODES.includes(await c.f("mode")) ? await c.f("mode") : "transit";
-      const flags = {};
-      for (const f of FLAGS) flags[f] = (await c.f(f)) === "on" ? "on" : "no";
-      saveState({ flags, last_mode: mode });
-      const params = new URLSearchParams({ from, to, mode, adv: "1" });
-      return c.redirect(`/maps/go?${params.toString()}`);
-    },
-  },
-
-  {
-    method: ["GET", "POST"],
-    pattern: "/maps/places",
-    fn: async (c) => {
-      const del = c.q.get("del");
-      if (del !== null && del !== "" && Number(del) >= 0) {
-        const places = state().places || [];
-        if (Number(del) < places.length) {
-          places.splice(Number(del), 1);
-          saveState({ places });
-        }
-        return c.redirect("/maps/places");
-      }
-      if (c.method === "POST") {
-        ensurePlace(await c.f("name"));
-        return c.redirect("/maps/places");
-      }
-      return placesPage(c);
-    },
-  },
+  get("", home), get("/train", trainPage), get("/from", fromPage), get("/new", newPage), get("/edit", editPage),
+  get("/find", findPage), get("/place", placePage), get("/go", goPage), get("/map", mapPage),
+  get("/save", keep), get("/remove", remove),
+  { method: "GET", pattern: `${path}/img`, fn: image },
+  // addresses of the earlier maps
+  back("/places"), back("/summary"), back("/trains"), back("/transit"),
 ];
-
-// ---- visual/ping map helpers ----
-const STATIC_KEY = () => process.env.GEOAPIFY_API_KEY || "";
-
-async function getStaticMap(from, to, country = "de") {
-  const c = ((country || "de").trim().slice(0, 2) || "de").toLowerCase();
-  const key = `${c}|${from.toLowerCase()}|${to.toLowerCase()}`;
-  const hit = MAP_CACHE.get(key);
-  if (hit && Date.now() - hit.ts < MAP_TTL) return hit.buf;
-  const a = await geoapifyGeocode(from, c);
-  const b = await geoapifyGeocode(to, c);
-  const buf = await fetchStaticMap({
-    style: "osm-bright",
-    width: 1000,
-    height: 1000,
-    format: "jpeg",
-    marker: `lonlat:${a.lon},${a.lat}|lonlat:${b.lon},${b.lat}`,
-  });
-  if (MAP_CACHE.size >= 20) MAP_CACHE.delete(MAP_CACHE.keys().next().value);
-  MAP_CACHE.set(key, { ts: Date.now(), buf });
-  return buf;
-}
-
-async function geoapifyGeocode(place, country = "de") {
-  const key = STATIC_KEY();
-  if (!key) throw new Error("GEOAPIFY_API_KEY missing");
-  let url =
-    "https://api.geoapify.com/v1/geocode/search?" +
-    qs({ name: place.trim(), country, format: "json", limit: 1, apiKey: key });
-  let data = await (await fetch(url, { signal: AbortSignal.timeout(10000) })).json();
-  if (data.results?.length) return { lon: data.results[0].lon, lat: data.results[0].lat };
-  url =
-    "https://api.geoapify.com/v1/geocode/search?" +
-    qs({ text: place.trim(), filter: `countrycode:${country}`, limit: 5, format: "json", apiKey: key });
-  data = await (await fetch(url, { signal: AbortSignal.timeout(10000) })).json();
-  const match = (data.results || [])[0];
-  if (!match) throw new Error(`could not find '${place}'`);
-  return { lon: match.lon, lat: match.lat };
-}
-
-async function fetchStaticMap(params) {
-  const url = "https://maps.geoapify.com/v1/staticmap?" + qs({ ...params, apiKey: STATIC_KEY() });
-  return fetchBuf(url, { timeout: 15000 });
-}
-
-export { fetchStaticMap, geoapifyGeocode };

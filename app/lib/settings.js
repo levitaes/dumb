@@ -61,13 +61,8 @@ const DEFAULTS = {
     routes: [
       { name: "Central Station", from: "Berlin Central Station", to: "Berlin Airport" },
     ],
-    last_mode: "transit",
-    // last-used advanced form values, applied as defaults next time
-    flags: {
-      rail: "no", train: "no", tram: "no", subway: "no", bus: "no",
-      walking_substeps: "no", multiple_routes: "no",
-    },
-    places: [],   // saved places, grows automatically
+    places: [],   // saved places: name, address, lat, lon
+    last: "",     // where the last trip started
   },
   games: {
     // which games show on /games, ticked in settings > games

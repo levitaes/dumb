@@ -128,6 +128,33 @@ const rides = [
 Bun.serve({ port: 4013, fetch: () => new Response(`<html><body>${rides}</body></html>`) });
 process.env.GDIR_URL = "http://127.0.0.1:4013/";
 
+// a stand in for geoapify: a far town, a near one with the same name, a route
+// and a picture
+const spot = (formatted, city, lat, lon) => ({ formatted, address_line1: city, city, lat, lon, result_type: "city" });
+Bun.serve({
+  port: 4019,
+  fetch(req) {
+    const u = new URL(req.url);
+    if (u.pathname === "/v1/geocode/autocomplete") {
+      const t = u.searchParams.get("text");
+      if (t === "nowhere") return Response.json({ results: [] });
+      return Response.json({ results: [
+        spot(`${t}, RP, Germany`, t, 50.4, 7.6),
+        spot(`${t}, HE, Germany`, t, 49.87, 8.66),
+      ] });
+    }
+    if (u.pathname === "/v1/routing") return Response.json({ features: [{
+      properties: { distance: 1200, time: 900, legs: [{ steps: [{ distance: 1200, instruction: { text: "Walk north." } }] }] },
+      geometry: { coordinates: [[[8.66, 49.87], [8.67, 49.88]]] },
+    }] });
+    if (u.pathname === "/v1/staticmap") return new Response("picture");
+    return new Response("", { status: 404 });
+  },
+});
+Object.assign(process.env, { GEOAPIFY_URL: "http://127.0.0.1:4019", GEOAPIFY_API_KEY: "test-key" });
+// a place as the earlier maps saved it
+await Bun.write("/data/settings.json", JSON.stringify({ maps: { places: [{ name: "64665 Oldstreet 1" }] } }));
+
 const child = Bun.spawn(["bun", "run", "/app/server.js"], { cwd: "/app", env: process.env, stdout: "inherit", stderr: "inherit" });
 
 let sid = "";
@@ -324,22 +351,38 @@ async function run() {
   check("a dry forecast stays calm", calm.includes("no rain expected for 3h") && !calm.includes("panel hot\""));
 
   // directions
-  const trip = "/maps/go?from=a&to=b&mode=transit";
+  const trip = "/maps/go?from=%3B%3Ba%3Ba&to=%3B%3Bb%3Bb&mode=transit";
   const list = await cal(trip);
   check("connections are listed with 24 hour times", list.includes("15:07 -> 15:25</b> 18 min") && list.includes("direct"));
   check("train names are highlighted", list.includes('<span class="hot">RE60</span>') && list.includes('<span class="hot">S3</span>'));
   check("an unknown route is shown as written", list.includes("Hop on the") && list.includes('<span class="hot">S6</span>'));
-  check("addresses are shortened", list.includes("Darmstadt Hbf -> Frankfurt (Main) Hbf"));
   const picked = await cal(`${trip}&pick=${encodeURIComponent("23:41-00:12-RB68+S3")}`);
   check("a tight change over midnight stands out", picked.includes('walk hot">change in Langen Bahnhof, 4 min'));
   check("a missing connection falls back to the list", (await cal(`${trip}&pick=nope`)).includes("that connection is gone"));
   check("no middle dots or arrow symbols", !/[\u00b7\u2192]/.test(list + picked));
 
-  const places = async () => (await cal("/maps/places"));
-  await get("/maps/go?from=homestop&to=workstop&mode=transit&trains=1");
-  check("home train connections do not save places", !(await places()).includes("homestop"));
-  await get("/maps/go?from=cafe&to=park&mode=transit");
-  check("a typed trip still saves them", (await places()).includes("cafe"));
+  // front page, saved places and search
+  const front = await cal("/maps");
+  check("daily trains come before the places", front.indexOf("/maps/train?n=0") > 0 && front.indexOf("/maps/train?n=0") < front.indexOf("where to?"));
+  check("a place saved as text is looked up and keeps its name", front.includes("<b>Oldstreet 1</b>"));
+  const train = await cal("/maps/train?n=0");
+  check("a daily train shows only connections", train.includes("15:07 -> 15:25") && !train.includes("show map") && !train.includes("save goal"));
+  check("an unknown train goes to the front page", (await get("/maps/train?n=9")).headers.get("location") === "/maps");
+  const results = await cal("/maps/find?q=Alsbach");
+  check("the nearby match is listed first", results.indexOf("HE%2C") > 0 && results.indexOf("HE%2C") < results.indexOf("RP%2C"));
+  check("an empty search says so", (await cal("/maps/find?q=nowhere")).includes("nothing found"));
+  const cafe = "49.9;8.7;x;Cafe Road 2, Germany";
+  await get(`/maps/save?${new URLSearchParams({ p: cafe, name: "cafe" })}`);
+  check("a saved place is on the front page", (await cal("/maps")).includes("<b>cafe</b>"));
+  const from = await cal(`/maps/from?to=${encodeURIComponent(cafe)}`);
+  check("a trip starts from another saved place", from.includes("from where?") && from.includes("Oldstreet 1") && from.includes("/maps/go?"));
+  const walk = await cal(`/maps/go?${new URLSearchParams({ from: "49.87;8.66;a;a", to: cafe, mode: "walk" })}`);
+  check("a walk shows steps and a picture", walk.includes("Walk north.") && walk.includes("/maps/img?") && walk.includes("save goal"));
+  const shot = await get(`/maps/img?${new URLSearchParams({ b: cafe })}`);
+  check("a picture is served", shot.status === 200 && shot.headers.get("content-type") === "image/jpeg");
+  check("the key never reaches a page", !(front + results + walk).includes("test-key"));
+  await get(`/maps/remove?${new URLSearchParams({ p: cafe })}`);
+  check("a removed place is gone", !(await cal("/maps")).includes("<b>cafe</b>"));
 
   // home layout
   const ui = { bg: "#000000", fg: "#e8e8e8", dim: "#6b6b6b", accent: "#af5f00", line: "#1c1c1c", font_size: "14", row_height: "36" };

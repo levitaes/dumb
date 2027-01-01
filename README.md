@@ -19,7 +19,7 @@ All credit to https://github.com/codefl0w/MiniOS for the inspiration.
 | weather | Open-Meteo, rain outlook and hourly list, orange for rain and special weather, details under nerd stats, cached to disk |
 | notes | reads and writes the sqlite file of my main dashboard project, so notes taken on the phone show up on the pc and back. without that file the app turns itself off |
 | todo | same dashboard sqlite file and todos table as notes: tick, untick, prioritize, make daily, add, restore and delete tasks |
-| maps | saved places, named train routes, directions via gdir.telae.net as a list of connections with countdown and changes, static maps via geoapify |
+| maps | daily train routes and saved places on one page, train and bus connections via gdir.telae.net with countdown and changes, place search, walking, cycling and driving routes and map pictures via geoapify |
 | mail | plain imap, read only, as many accounts as you put in the .env |
 | discord | private chats on your own server, through a bot |
 | calendar | month view and agenda with your own events to add, edit and delete. every calendar ticked in google (through a refresh token) and public apple calendar links show alongside, read only, each labelled with its calendar name |
@@ -84,7 +84,7 @@ The code works for one device and dies after 30 minutes.
 | GOOGLE_CALENDAR_ID | used when the calendar list can not be read, defaults to primary |
 | APPLE_CALENDAR_URLS | public icloud calendar links, comma separated. anyone with a link can read that calendar |
 | DISCORD_BOT_TOKEN, DISCORD_PUBLIC_KEY, DISCORD_GUILD_ID | discord bot, see below |
-| GEOAPIFY_API_KEY | static maps, free tier is plenty |
+| GEOAPIFY_API_KEY | place search, routes and map pictures for maps, free tier is plenty |
 | MISTRAL_API_KEY, MISTRAL_MODEL | ai chat, the settings app can hold the key instead |
 | NEWS_CACHE_TTL, WEATHER_CACHE_TTL, BOARDS_CACHE_TTL | optional cache minutes |
 
