@@ -6,6 +6,7 @@ import { settings } from "../lib/settings.js";
 import { parseRedditRss } from "../lib/atom.js";
 import { parseComments } from "../lib/redlib.js";
 import { fetchText, fetchBuf } from "../lib/web.js";
+import { configured as discord, listChats, findChat, send } from "../lib/discord.js";
 
 export const path = "/boards";
 export const meta = { desc: "subreddit reader" };
@@ -270,12 +271,46 @@ ${thumb}<span class="posttext"><b>${esc(e.title)}</b>
       }
       if (item.link) {
         const comments = `/boards/${encodeURIComponent(canonical)}/${encodeURIComponent(item.id)}/comments`;
-        body += `<div class="body"><a class="btn" href="${esc(comments)}">show comments</a> <a class="btn" href="${esc(item.link)}">original post</a></div>`;
+        body += `<div class="body"><a class="btn" href="${esc(comments)}">show comments</a> <a class="btn" href="${esc(item.link)}">original post</a>${discord ? ` <a class="btn" href="/boards/${encodeURIComponent(canonical)}/${encodeURIComponent(item.id)}/share">share</a>` : ""}</div>`;
       }
       return c.send({
         title: `r/${canonical}`,
         body,
         nav: [["apps", "/"], ["back", `/boards/${encodeURIComponent(canonical)}`]],
+      });
+    },
+  },
+  {
+    method: ["GET", "POST"],
+    pattern: "/boards/:sub/:post/share",
+    fn: async (c) => {
+      const canonical = lookup().get(c.params[0].toLowerCase());
+      if (!canonical || !discord) return c.redirect("/boards");
+      const [_feed, item] = await findPost(canonical, c.params[1]);
+      if (!item?.link) return c.redirect(`/boards/${encodeURIComponent(canonical)}`);
+      const post = `/boards/${encodeURIComponent(canonical)}/${encodeURIComponent(item.id)}`;
+      if (c.method === "POST") {
+        const ch = await findChat(await c.f("channel"));
+        if (!ch) return c.redirect(`${post}/share`);
+        await send(ch.id, item.link);
+        // a redirect, so reloading the page does not send it twice
+        return c.redirect(`${post}/share?sent=${ch.id}`);
+      }
+      const chats = await listChats();
+      const sent = chats.find((ch) => ch.id === c.q.get("sent"));
+      let body = `<div class="body"><b>${esc(item.title)}</b></div>`;
+      if (sent) {
+        body += `<div class="body small">sent to ${esc(sent.name)}</div>`;
+      } else {
+        if (!chats.length) body += `<div class="body small">no chats yet</div>`;
+        for (const ch of chats) {
+          body += `<form method="post" action="${esc(post)}/share"><input type="hidden" name="channel" value="${esc(ch.id)}"><input type="submit" value="${esc(ch.name)}"></form>`;
+        }
+      }
+      return c.send({
+        title: "share",
+        body,
+        actions: sent ? [["post", post], ["chat", `/discord/${sent.id}#end`]] : [["post", post]],
       });
     },
   },

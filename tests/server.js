@@ -493,6 +493,23 @@ async function run() {
   fake.messages[chat.id] = kept;
   check("a short chat has no older link", !(await room()).includes("show older"));
 
+  {
+    // sharing a post into a chat, read from a stand in for redlib
+    const thread = "/r/one/comments/abc/a_post/";
+    const redlib = Bun.serve({ port: 4014, fetch: () => new Response(`<rss version="2.0"><channel><item><title>a post</title><link>http://127.0.0.1:4014${thread}</link><guid>${thread}</guid></item></channel></rss>`) });
+    await post("/settings/boards", { subreddits: "one", default_sort: "hot", instance: "http://127.0.0.1:4014" });
+    const chat = chats()[0];
+    check("a post offers share", (await cal("/boards/one/abc")).includes('href="/boards/one/abc/share"'));
+    const sends = () => fake.calls.filter((c) => c.method === "POST" && c.path === `/channels/${chat.id}/messages`).length;
+    const sentBefore = sends();
+    const picker = await cal("/boards/one/abc/share");
+    check("share lists the chats and sends nothing yet", picker.includes(`value="${chat.id}"`) && picker.includes(`value="${chat.name}"`) && sends() === sentBefore);
+    const shared = await post("/boards/one/abc/share", { channel: chat.id });
+    check("picking a chat sends the link there", sends() === sentBefore + 1 && fake.messages[chat.id].at(-1).content === `https://www.reddit.com${thread}`);
+    check("and says where it went", (await cal(shared.headers.get("location"))).includes(`sent to ${chat.name}`));
+    redlib.stop();
+  }
+
   // writing with T9
   const sentBefore = fake.messages[chat.id].length;
   check("the chat offers TT9 before send", /name="tt9" value="TT9"> <input type="submit" value="send">/.test(await room()));

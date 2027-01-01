@@ -98,7 +98,8 @@ and press set up server.
 
 Newcomers see one channel with a button. It opens a private chat that only they,
 the bot and server admins can see. Nothing stays connected, pages are fetched
-when you open them, so there are no notifications on the phone.
+when you open them, so there are no notifications on the phone. A board post has
+a share button that sends the link of the post into one of the chats.
 
 ## The notes/todo apps
 
