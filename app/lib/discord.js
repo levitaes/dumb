@@ -70,18 +70,19 @@ export async function listChats(maxAge) {
   return (await channels(maxAge)).filter(isChat).sort((a, b) => (at(a) < at(b) ? 1 : -1));
 }
 
+// unread messages by chat id, chats with none are left out
 export async function unread(seen) {
   const [chats, self] = await Promise.all([listChats(5000), botId()]);
-  let total = 0;
+  const counts = {};
   for (const ch of chats) {
     const last = BigInt(seen[ch.id] || 0);
     if (!ch.last_message_id || BigInt(ch.last_message_id) <= last) continue;
     for (const m of await api("GET", `/channels/${ch.id}/messages?limit=15`)) {
       if (m.author?.id === self || BigInt(m.id) <= last) break;
-      total++;
+      counts[ch.id] = (counts[ch.id] || 0) + 1;
     }
   }
-  return total;
+  return counts;
 }
 
 // only chats of this server can be read or written through the site

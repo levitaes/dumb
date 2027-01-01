@@ -432,11 +432,13 @@ async function run() {
   const waiting = newId();
   fake.messages[chat.id].push({ id: waiting, author: { id: "5", username: "anna" }, content: "you there?" });
   chats()[0].last_message_id = waiting;
-  await get("/discord");
   await post(`/settings/discord`, { action: "setup" });
+  const badged = await (await get("/discord")).text();
+  check("each chat shows its unread number", badged.includes("<b>anna b (1)</b>"));
   const fresh = async () => { await cal("/"); await Bun.sleep(300); return cal("/"); };
   await get(`/discord/${chat.id}`);
   check("an opened chat counts as read", !(await fresh()).includes("Discord ("));
+  check("and loses its number in the list", (await (await get("/discord")).text()).includes("<b>anna b</b>"));
   const next = newId();
   fake.messages[chat.id].push({ id: next, author: { id: "5", username: "anna" }, content: "hello?" });
   chats()[0].last_message_id = next;
@@ -448,7 +450,7 @@ async function run() {
   await get(`/discord/${chat.id}`);
   check("and stays read after the next message is opened", !(await fresh()).includes("Discord ("));
   const { unread } = await import("/app/lib/discord.js");
-  check("unread messages are counted", (await unread({})) === 3 && (await unread({ [chat.id]: next })) === 1);
+  check("unread messages are counted", (await unread({}))[chat.id] === 3 && (await unread({ [chat.id]: next }))[chat.id] === 1);
 
   // pictures in a chat
   const pic = newId(), picMessage = newId();

@@ -16,15 +16,15 @@ export const meta = { desc: "chats" };
 const SEEN_PATH = "/data/discord-seen.json";
 let seen = {};
 try { seen = JSON.parse(readFileSync(SEEN_PATH, "utf8")); } catch {}
-const unreadCount = later(() => unread(seen));
+const unreadCounts = later(() => unread(seen));
 // discord sends nothing on its own, so opening the home screen looks it up
-export const count = () => unreadCount.fresh();
+export const count = async () => Object.values((await unreadCounts.fresh()) || {}).reduce((sum, n) => sum + n, 0);
 
 function markSeen(channel, message) {
   if (!message || seen[channel] === message) return;
   seen[channel] = message;
   try { writeFileSync(SEEN_PATH, JSON.stringify(seen)); } catch (e) { console.log("discord: save failed:", String(e)); }
-  unreadCount.expire();
+  unreadCounts.expire();
 }
 
 const when = (ms) => fmtDate(ms, settings.get("weather").timezone);
@@ -35,11 +35,13 @@ export const routes = [
     method: "GET",
     pattern: "/discord",
     fn: async (c) => {
+      // counted first, so the list below is at least as new as the numbers
+      const counts = (await unreadCounts.fresh()) || {};
       const list = await listChats();
       let body = "";
       if (!list.length) body = `<div class="body small">no chats yet</div>`;
       for (const ch of list) {
-        body += `<a class="row" href="/discord/${esc(ch.id)}#end"><b>${esc(ch.name)}</b>
+        body += `<a class="row" href="/discord/${esc(ch.id)}#end"><b>${esc(ch.name)}${counts[ch.id] ? ` (${counts[ch.id]})` : ""}</b>
 <span class="small">${esc(when(snowflakeTime(ch.last_message_id || ch.id)))}</span></a>`;
       }
       return c.send({ title: "discord", body, actions: [["refresh", "/discord"]] });

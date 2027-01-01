@@ -33,7 +33,8 @@ something is missing. Start with an empty .env and add keys as you go.
 
 The home screen shows numbers next to some apps: mail in the inbox, open
 pinned tasks, unread discord messages and today's events. Slow ones show the
-last known value and update in the background every few minutes.
+last known value and update in the background every few minutes. The discord
+chat list shows the unread number of each chat.
 
 ## Self hosting
 
