@@ -67,7 +67,7 @@ export function page(c, { title, body, nav = [], css = "", noTop = false, action
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DUMB${title ? " - " + esc(title) : ""}</title>
 <style>
-body{background:${t.bg};color:${t.fg};font-family:${fontFamily};font-size:${Number(t.font_size) || 14}px;margin:0;padding:0;line-height:1.3;}
+body{background:${t.bg};color:${t.fg};font-family:${fontFamily};font-size:${Number(t.font_size) || 14}px;margin:0;padding:0;line-height:1.3;word-wrap:break-word;overflow-wrap:break-word;}
 a{color:${t.fg};text-decoration:none;}
 .top{padding:8px 10px 2px;}
 .logo{color:${t.accent};font-weight:bold;letter-spacing:2px;font-size:0.93em;}
@@ -84,6 +84,7 @@ input[type=text],input[type=password],input[type=number],input[type=tel],select,
 input[type=submit],.btn{background:${t.fg};color:${t.bg};border:0;padding:6px 10px;font:inherit;}
 input[type=submit]{margin-top:8px;}
 a.btn{display:inline-block;text-decoration:none;}
+input[type=file]{width:100%;box-sizing:border-box;font:inherit;}
 pre{white-space:pre-wrap;word-break:break-word;font:inherit;margin:0;padding:0;}
 img.photo{display:block;max-width:100%;height:auto;margin:6px 10px;border:0;}
 .body{padding:6px 10px;}
