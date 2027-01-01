@@ -276,7 +276,11 @@ async function run() {
   check("an event is saved with a tidy time", ev?.time === "09:30");
   let month = await cal("/calendar?date=2030-03-05");
   check("the day shows own and google events", month.includes("cake &lt;b&gt;") && month.includes("dentist"));
-  check("the month starts on the right weekday", month.includes("<tr><td></td><td></td><td></td><td></td><td><a"));
+  const table = (html) => html.match(/<table class="cal[\s\S]*?<\/table>/)[0];
+  check("the month is one link until it is opened", month.includes('href="/calendar?date=2030-03-05&amp;pick=1"><table') && !table(month).includes("<a "));
+  const picking = await cal("/calendar?date=2030-03-05&pick=1");
+  check("the opened month links each day and is wider than the screen", table(picking).includes('href="/calendar?date=2030-03-17"') && picking.includes('<div class="stretch">') && !month.includes('<div class="stretch">') && !picking.includes("pick=1"));
+  check("the month starts on the right weekday", month.includes("<tr><td></td><td></td><td></td><td></td><td><span"));
   check("days with events are marked", month.split("\u2022").length - 1 === 5);
   check("a two day event shows on its last day", (await cal("/calendar?date=2030-03-11")).includes("trip"));
   check("and not on the day after", !(await cal("/calendar?date=2030-03-12")).includes("trip</span>"));

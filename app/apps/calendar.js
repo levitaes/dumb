@@ -215,27 +215,33 @@ function gridCss() {
 table.cal{width:100%;table-layout:fixed;border-collapse:collapse;text-align:center;border-bottom:1px solid ${ui.line};}
 .cal th{color:${ui.dim};font-size:0.79em;font-weight:normal;padding:2px 0;}
 .cal td{padding:0;border-top:1px solid ${ui.line};}
-.cal td a{display:block;padding:2px 0;line-height:1.2;}
+.cal td a,.cal td span{display:block;padding:2px 0;line-height:1.2;}
 .cal td i{font-style:normal;font-size:0.79em;color:${ui.accent};}
-.cal td.today a{color:${ui.accent};font-weight:bold;}
+.cal td.today a,.cal td.today span{color:${ui.accent};font-weight:bold;}
 .cal td.sel{background:${ui.fg};}
-.cal td.sel a,.cal td.sel i{color:${ui.bg};}`;
+.cal td.sel a,.cal td.sel span,.cal td.sel i{color:${ui.bg};}
+.gridlink{display:block;}
+.stretch{width:110%;height:1px;overflow:hidden;font-size:1px;line-height:1px;}`;
 }
 
-function grid(selected, today, marked) {
+// as one link the month is a single step to move past. opening it shows the days as
+// links, with an unseen strip a bit wider than the screen, which makes opera mini give a cursor
+function grid(selected, today, marked, picking) {
   const first = addMonths(selected, 0);
   const next = addMonths(selected, 1);
   const lead = (new Date(`${first}T00:00:00Z`).getUTCDay() + 6) % 7; // monday first
   const cells = Array(lead).fill("<td></td>");
   for (let d = first; d < next; d = addDays(d, 1)) {
     const cls = [d === today ? "today" : "", d === selected ? "sel" : ""].filter(Boolean).join(" ");
-    cells.push(`<td${cls ? ` class="${cls}"` : ""}><a href="${dayHref(d)}">${Number(d.slice(8))}${marked.has(d) ? "<i>•</i>" : ""}</a></td>`);
+    const label = `${Number(d.slice(8))}${marked.has(d) ? "<i>•</i>" : ""}`;
+    cells.push(`<td${cls ? ` class="${cls}"` : ""}>${picking ? `<a href="${dayHref(d)}">${label}</a>` : `<span>${label}</span>`}</td>`);
   }
   while (cells.length % 7) cells.push("<td></td>");
   let rows = "";
   for (let i = 0; i < cells.length; i += 7) rows += `<tr>${cells.slice(i, i + 7).join("")}</tr>`;
   const head = ["mo", "tu", "we", "th", "fr", "sa", "su"].map((n) => `<th>${n}</th>`).join("");
-  return `<table class="cal"><tr>${head}</tr>${rows}</table>`;
+  const table = `<table class="cal"><tr>${head}</tr>${rows}</table>`;
+  return picking ? `${table}<div class="stretch">&nbsp;</div>` : `<a class="gridlink" href="${dayHref(selected)}&amp;pick=1">${table}</a>`;
 }
 
 // ---- forms ----
@@ -288,7 +294,7 @@ export const routes = [
       const day = events.filter((e) => e.date === selected);
 
       const body = `<div class="month"><a href="${monthHref(addMonths(selected, -1))}">&lt; prev</a><b>${esc(fmtMonth(selected))}</b><a href="${monthHref(addMonths(selected, 1))}">next &gt;</a></div>
-${grid(selected, today, marked)}
+${grid(selected, today, marked, c.q.has("pick"))}
 <div class="body small">${esc(fmtDay(selected))}${selected === today ? " (today)" : ""}</div>
 ${remote.error ? `<div class="err">${esc(remote.error)}</div>` : ""}
 ${day.map(eventRow).join("") || `<div class="body small">no events</div>`}
