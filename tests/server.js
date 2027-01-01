@@ -403,6 +403,17 @@ async function run() {
   await post("/calendar/new", { title: "now", date: today, time: "", description: "" });
   check("today's events are counted", (await home2()).includes("Calendar (1)"));
 
+  // minesweeper
+  const fields = (html) => [...html.matchAll(/href="(\/games\/mines\?g=[^"]+)"/g)].map((m) => m[1].replaceAll("&amp;", "&"));
+  check("games list minesweeper", (await cal("/games")).includes('href="/games/mines"'));
+  const closed = await cal("/games/mines");
+  check("a first board is all closed", fields(closed).length === 81);
+  const swept = await cal(fields(closed)[40]);
+  check("the first click opens an area", !swept.includes("boom, you hit") && fields(swept).length <= 72);
+  check("a link of another game changes nothing", fields(await cal("/games/mines?g=old&c=0")).length === fields(swept).length);
+  check("the hard board is taller", fields(await cal("/games/mines?new=hard")).length === 144);
+  check("the page is wide enough for the cursor", closed.includes('class="stretch"'));
+
   // settings menu
   const main = await cal("/settings");
   check("app pages are grouped", main.includes("/settings/app-settings") && main.includes('<b>layout</b>') && !main.includes("/settings/weather"));

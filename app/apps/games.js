@@ -1,4 +1,4 @@
-// games.js: the arcade: Trivia!, MathMind and Blackjack. Designed for
+// games.js: the arcade: Trivia!, MathMind, Blackjack and Minesweeper. Designed for
 // linear d-pad navigation: questions, boards and hands are plain text,
 // every move is 2-4 links or one form, state survives the back button
 // in /data/games.json. Which games show is picked in settings > games.
@@ -7,6 +7,7 @@ import { esc } from "../lib/page.js";
 import { settings } from "../lib/settings.js";
 import { TRIVIA, pickTrivia, shuffleAnswers } from "../lib/trivia.js";
 import { genTimes, genPower2, genMixed } from "../lib/mathmind.js";
+import { LEVELS, newGame, reveal, won, flags, board, css as minesCss } from "../lib/mines.js";
 
 export const path = "/games";
 export const meta = { desc: "small games" };
@@ -22,6 +23,7 @@ const emptyState = () => ({
   },
   last: {}, // per math mode: { ok, text, correct, given }
   blackjack: { hand: null, score: { won: 0, lost: 0, push: 0 }, streak: 0 },
+  mines: { game: null, wins: { easy: 0, medium: 0, hard: 0 } },
 });
 
 function load() {
@@ -37,6 +39,7 @@ function load() {
       },
       last: { ...(s.last || {}) },
       blackjack: { ...d.blackjack, ...s.blackjack },
+      mines: { ...d.mines, ...s.mines },
     };
   } catch {
     return emptyState();
@@ -54,6 +57,7 @@ function enabledGames() {
     trivia: g.trivia !== false,
     mathmind: g.mathmind !== false,
     blackjack: g.blackjack !== false,
+    mines: g.mines !== false,
   };
 }
 
@@ -240,6 +244,36 @@ function blackjackPage(c, st) {
   return c.send({ title: "blackjack", body, actions: [["games", "/games"]] });
 }
 
+// ---- minesweeper ----
+function minesPage(c) {
+  const st = load();
+  const m = st.mines;
+  const level = c.q.get("new");
+  if (Object.hasOwn(LEVELS, level || "")) {
+    m.game = newGame(level);
+    save(st);
+  } else if (!m.game) {
+    // saved at once, or the links would belong to a game that is gone
+    m.game = newGame("easy");
+    save(st);
+  } else if (c.q.has("c") && c.q.get("g") === m.game.id) {
+    const before = won(m.game);
+    reveal(m.game, Number(c.q.get("c")));
+    if (!before && won(m.game)) m.wins[m.game.level]++;
+    save(st);
+  }
+  const game = m.game;
+  const status = game.boom !== null ? "boom, you hit a mine" : won(game) ? "cleared, you win"
+    : `${LEVELS[game.level].mines} mines, ${flags(game).size} found`;
+  const body = `${board(game)}
+<div class="body small">${status}</div>
+<div class="aline">${Object.keys(LEVELS).map((l) => `<a href="/games/mines?new=${l}">new ${l}</a>`).join(" | ")} | <a href="/games">games</a></div>
+<div class="body small">won: ${Object.keys(LEVELS).map((l) => `${l} ${m.wins[l]}`).join(", ")}</div>
+<div class="stretch">&nbsp;</div>`;
+  // no action line on top: the board sits high, near where the pointer starts
+  return c.send({ title: "mines", body, noTop: true, css: minesCss() });
+}
+
 // ---- routes ----
 export const routes = [
   {
@@ -249,7 +283,7 @@ export const routes = [
       const st = load();
       const g = enabledGames();
       let body = "";
-      if (!g.trivia && !g.mathmind && !g.blackjack) {
+      if (!g.trivia && !g.mathmind && !g.blackjack && !g.mines) {
         body += `<div class="body small">no games ticked - pick some in settings</div>`;
       }
       if (g.trivia) {
@@ -264,9 +298,15 @@ export const routes = [
         const b = st.blackjack;
         body += row("/games/blackjack", "Blackjack", `won ${b.score.won} · lost ${b.score.lost}`);
       }
+      if (g.mines) {
+        const wins = Object.values(st.mines.wins).reduce((a, b) => a + b, 0);
+        body += row("/games/mines", "Minesweeper", `played with the cursor, won ${wins}`);
+      }
       return c.send({ title: "games", body });
     },
   },
+
+  { method: "GET", pattern: "/games/mines", fn: minesPage },
 
   // ---- trivia ----
   {
