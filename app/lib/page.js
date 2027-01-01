@@ -86,7 +86,7 @@ input[type=submit]{margin-top:8px;}
 a.btn{display:inline-block;text-decoration:none;}
 input[type=file]{width:100%;box-sizing:border-box;font:inherit;}
 pre{white-space:pre-wrap;word-break:break-word;font:inherit;margin:0;padding:0;}
-img.photo{display:block;max-width:100%;height:auto;margin:6px 10px;border:0;}
+img.photo{display:block;max-width:100%;height:auto;margin:6px 0;border:0;}
 .body{padding:6px 10px;}
 .panel{border:1px solid ${t.line};padding:8px 10px;margin:6px 10px;}
 .apps{padding:4px 10px;}

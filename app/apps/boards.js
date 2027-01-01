@@ -139,7 +139,7 @@ function imgFile(url) {
 function proxyImg(url, size) {
   const file = imgFile(url);
   return file && /^[A-Za-z0-9_-]+\.(jpe?g|png|gif|webp)$/i.test(file)
-    ? `/boards/img/${size}/${encodeURIComponent(file)}`
+    ? `/boards/img/${size}/${encodeURIComponent(file)}?w=220`
     : url;
 }
 
@@ -165,8 +165,9 @@ async function getImage(file, size) {
   } else {
     const img = new Bun.Image(src);
     const meta = await img.metadata();
-    const enc = meta.width > 400 || meta.height > 400
-      ? img.resize(400, 400, { fit: "inside" }).jpeg({ quality: 55 })
+    // no wider than the phone, or the page needs the cursor to be read
+    const enc = meta.width > 220 || meta.height > 640
+      ? img.resize(220, 640, { fit: "inside" }).jpeg({ quality: 55 })
       : img.jpeg({ quality: 55 });
     buf = Buffer.from(await enc.bytes());
   }

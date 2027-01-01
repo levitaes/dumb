@@ -496,7 +496,17 @@ async function run() {
   {
     // sharing a post into a chat, read from a stand in for redlib
     const thread = "/r/one/comments/abc/a_post/";
-    const redlib = Bun.serve({ port: 4014, fetch: () => new Response(`<rss version="2.0"><channel><item><title>a post</title><link>http://127.0.0.1:4014${thread}</link><guid>${thread}</guid></item></channel></rss>`) });
+    // a plain 800 by 600 picture for the board to shrink
+    const { deflateSync } = await import("node:zlib");
+    const chunk = (type, data) => {
+      const body = Buffer.concat([Buffer.from(type), data]), len = Buffer.alloc(4), crc = Buffer.alloc(4);
+      len.writeUInt32BE(data.length); crc.writeUInt32BE(Bun.hash.crc32(body));
+      return Buffer.concat([len, body, crc]);
+    };
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(800, 0); ihdr.writeUInt32BE(600, 4); ihdr.set([8, 2, 0, 0, 0], 8);
+    const wide = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(Buffer.alloc(2401 * 600))), chunk("IEND", Buffer.alloc(0))]);
+    const redlib = Bun.serve({ port: 4014, fetch: (req) => new URL(req.url).pathname.startsWith("/img/") ? new Response(wide) : new Response(`<rss version="2.0"><channel><item><title>a post</title><link>http://127.0.0.1:4014${thread}</link><guid>${thread}</guid></item></channel></rss>`) });
     await post("/settings/boards", { subreddits: "one", default_sort: "hot", instance: "http://127.0.0.1:4014" });
     const chat = chats()[0];
     check("a post offers share", (await cal("/boards/one/abc")).includes('href="/boards/one/abc/share"'));
@@ -507,6 +517,8 @@ async function run() {
     const shared = await post("/boards/one/abc/share", { channel: chat.id });
     check("picking a chat sends the link there", sends() === sentBefore + 1 && fake.messages[chat.id].at(-1).content === `https://www.reddit.com${thread}`);
     check("and says where it went", (await cal(shared.headers.get("location"))).includes(`sent to ${chat.name}`));
+    const small = await new Bun.Image(Buffer.from(await (await get("/boards/img/full/wide.png")).arrayBuffer())).metadata();
+    check("board pictures fit the phone", small.width === 220 && small.height === 165);
     redlib.stop();
   }
 
