@@ -266,7 +266,8 @@ ${thumb}<span class="posttext"><b>${esc(e.title)}</b>
         body += `<img class="photo" src="${esc(proxyImg(item.thumb_url, "full"))}" alt="">
 <div class="body small">preview only - video or external media skipped.</div>`;
       }
-      if (item.text) body += `<div class="panel"><pre>${esc(item.text)}</pre></div>`;
+      // not a pre: opera mini does not wrap those. hard spaces would not wrap either
+      if (item.text) body += `<div class="panel ptext">${esc(item.text.replace(/\u00a0/g, " "))}</div>`;
       if (item.outbound && !item.image_url) {
         body += `<div class="body"><a href="${esc(item.outbound)}">open link</a></div>`;
       }
@@ -278,6 +279,7 @@ ${thumb}<span class="posttext"><b>${esc(e.title)}</b>
         title: `r/${canonical}`,
         body,
         nav: [["apps", "/"], ["back", `/boards/${encodeURIComponent(canonical)}`]],
+        css: ".ptext{white-space:pre-wrap;word-wrap:break-word;}",
       });
     },
   },
