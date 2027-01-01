@@ -156,7 +156,6 @@ ${field("nation (what the NATION topic covers)",
     fn: async (c) => {
       const GAMES = [
         ["trivia", "Trivia! - school knowledge"],
-        ["mathmind", "MathMind - mental math"],
         ["blackjack", "Blackjack"],
         ["mines", "Minesweeper"],
       ];
