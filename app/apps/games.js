@@ -216,7 +216,7 @@ function sudokuPage(c) {
   const st = load();
   const su = st.sudoku;
   const level = c.q.get("new");
-  const send = (body) => c.send({ title: "sudoku", body: `${body}<div class="stretch">&nbsp;</div>`, noTop: true, css: sudokuCss() });
+  const send = (body) => c.send({ title: "sudoku", body, noTop: true, css: sudokuCss() });
   if (Object.hasOwn(SUDOKU_LEVELS, level || "")) {
     // a started game is not thrown away by one stray click
     const g = su.game;
@@ -249,7 +249,8 @@ function sudokuPage(c) {
   return send(`${sudokuBoard(game)}${sudokuPad(game)}
 <div class="body small">${status}</div>
 <div class="aline">${levels.map((l) => `<a href="/games/sudoku?new=${l}">new ${l}</a>`).join(" | ")} | <a href="/games">games</a></div>
-<div class="body small">won: ${levels.map((l) => `${l} ${su.wins[l]}`).join(", ")}</div>`);
+<div class="body small">won: ${levels.map((l) => `${l} ${su.wins[l]}`).join(", ")}</div>
+<div class="stretch">&nbsp;</div>`);
 }
 
 // ---- routes ----

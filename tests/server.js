@@ -421,7 +421,9 @@ async function run() {
   check("an easy sudoku has 41 empty fields", cellLinks(grid).length === 41 && grid.includes("easy, 41 empty"));
   const filled = await cal(cellLinks(grid)[0]);
   check("a click places the picked number", filled.includes("easy, 40 empty"));
-  check("a started sudoku asks before it is dropped", (await cal("/games/sudoku?new=hard")).includes("give up this easy game?"));
+  const ask = await cal("/games/sudoku?new=hard");
+  check("a started sudoku asks before it is dropped", ask.includes("give up this easy game?"));
+  check("that question has no cursor", !ask.includes('class="stretch"'));
   check("the sudoku page is wide enough for the cursor", grid.includes('class="stretch"'));
 
   // settings menu
