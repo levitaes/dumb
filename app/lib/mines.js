@@ -1,4 +1,4 @@
-// mines.js: minesweeper played with the cursor.
+// mines.js: minefield played with the cursor.
 // A strip a little wider than the screen makes opera mini give a pointer, so
 // any field is one click away. Flags set themselves: a field is flagged once
 // the numbers on the board prove there is a mine under it.

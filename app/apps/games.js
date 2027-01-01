@@ -1,4 +1,4 @@
-// games.js: the arcade: Trivia!, Blackjack and Minesweeper. Designed for
+// games.js: the arcade: Trivia!, Blackjack and Minefield. Designed for
 // linear d-pad navigation: questions, boards and hands are plain text,
 // every move is 2-4 links or one form, state survives the back button
 // in /data/games.json. Which games show is picked in settings > games.
@@ -177,7 +177,7 @@ function blackjackPage(c, st) {
   return c.send({ title: "blackjack", body, actions: [["games", "/games"]] });
 }
 
-// ---- minesweeper ----
+// ---- minefield ----
 function minesPage(c) {
   const st = load();
   const m = st.mines;
@@ -204,7 +204,7 @@ function minesPage(c) {
 <div class="body small">won: ${Object.keys(LEVELS).map((l) => `${l} ${m.wins[l]}`).join(", ")}</div>
 <div class="stretch">&nbsp;</div>`;
   // no action line on top: the board sits high, near where the pointer starts
-  return c.send({ title: "mines", body, noTop: true, css: minesCss() });
+  return c.send({ title: "minefield", body, noTop: true, css: minesCss() });
 }
 
 // ---- routes ----
@@ -229,7 +229,7 @@ export const routes = [
       }
       if (g.mines) {
         const wins = Object.values(st.mines.wins).reduce((a, b) => a + b, 0);
-        body += row("/games/mines", "Minesweeper", `played with the cursor, won ${wins}`);
+        body += row("/games/mines", "Minefield", `played with the cursor, won ${wins}`);
       }
       return c.send({ title: "games", body });
     },

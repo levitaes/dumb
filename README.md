@@ -26,7 +26,7 @@ All credit to https://github.com/codefl0w/MiniOS for the inspiration.
 | news | three topics from google news rss, articles open in the reading mode |
 | surfer | search via duckduckgo lite, reading mode scores pages like a reader app, past searches saved |
 | mistral | ai chat used as a search replacement, system prompt editable in settings |
-| games | trivia and blackjack, one screen per move, built for the d-pad. minesweeper with the cursor |
+| games | trivia and blackjack, one screen per move, built for the d-pad. minefield with the cursor |
 
 Every app checks for its own credentials at startup and hides itself when
 something is missing. Start with an empty .env and add keys as you go.

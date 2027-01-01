@@ -403,9 +403,9 @@ async function run() {
   await post("/calendar/new", { title: "now", date: today, time: "", description: "" });
   check("today's events are counted", (await home2()).includes("Calendar (1)"));
 
-  // minesweeper
+  // minefield
   const fields = (html) => [...html.matchAll(/href="(\/games\/mines\?g=[^"]+)"/g)].map((m) => m[1].replaceAll("&amp;", "&"));
-  check("games list minesweeper", (await cal("/games")).includes('href="/games/mines"'));
+  check("games list minefield", (await cal("/games")).includes('href="/games/mines"'));
   const closed = await cal("/games/mines");
   check("a first board is all closed", fields(closed).length === 81);
   const swept = await cal(fields(closed)[40]);
