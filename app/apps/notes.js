@@ -338,7 +338,7 @@ export const routes = [
 <div class="body"><b>${esc(n.title)}</b></div>
 <div class="body small">attach image (jpg/png/gif/webp, max 5MB)</div>
 <form method="post" action="/notes/${n.id}/img" enctype="multipart/form-data">
-<input type="file" name="file">
+<input type="file" name="file" size="8" style="width:150px">
 <input type="submit" value="attach">
 </form>`;
       return c.send({

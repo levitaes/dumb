@@ -84,7 +84,7 @@ input[type=text],input[type=password],input[type=number],input[type=tel],select,
 input[type=submit],.btn{background:${t.fg};color:${t.bg};border:0;padding:6px 10px;font:inherit;}
 input[type=submit]{margin-top:8px;}
 a.btn{display:inline-block;text-decoration:none;}
-input[type=file]{width:100%;box-sizing:border-box;font:inherit;}
+input[type=file]{width:150px;}
 pre{white-space:pre-wrap;word-break:break-word;font:inherit;margin:0;padding:0;}
 img.photo{display:block;max-width:100%;height:auto;margin:6px 0;border:0;}
 .body{padding:6px 10px;}
