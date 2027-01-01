@@ -30,20 +30,6 @@ const DEFAULTS = {
   },
   mail: { limit: 40, cache_ttl: 600 },
   calendar: { cache_ttl: 600 },
-  mistral: {
-    api_key: "",
-    model: "mistral-small-latest",
-    // the system prompt: tells the ai about your situation before every
-    // message. edit freely in settings > mistral.
-    system:
-      "You replace a search engine for someone on a 2008 dumbphone " +
-      "(Opera Mini native v4.4.34891, 240x320px, slow t9 typing). " +
-      "Answer in plain text, no markdown. Be extremely brief - under 80 " +
-      "words when possible. Queries may be terse, misspelled or cryptic: " +
-      "interpret them generously and answer the most likely intended " +
-      "question. If truly ambiguous, pick the most common interpretation " +
-      "and answer that.",
-  },
   news: {
     // which country the NATION topic covers. the us edition is the only
     // one google serves on topic feeds, so germany and japan use the
@@ -70,7 +56,7 @@ const DEFAULTS = {
   },
   apps: {
     disabled: [],
-    order: ["Weather", "Notes", "Todo", "Maps", "Mail", "Calendar", "Boards", "Mistral", "News", "Surfer", "Games", "Settings"],
+    order: ["Weather", "Notes", "Todo", "Maps", "Mail", "Calendar", "Boards", "News", "Surfer", "Games", "Settings"],
   },
   ui: {
     bg: "#000000", fg: "#e8e8e8", dim: "#6b6b6b", accent: "#af5f00", line: "#1c1c1c",

@@ -436,7 +436,7 @@ async function run() {
   const confirm = await cal("/settings/logout");
   check("logout asks to confirm", confirm.includes('href="/logout"') && confirm.includes('href="/settings"'));
   const grouped = await cal("/settings/app-settings");
-  check("the group lists the app pages", ["weather", "news", "games", "maps", "mistral", "boards", "mail", "calendar", "discord"].every((n) => grouped.includes(`href="/settings/${n}"`)));
+  check("the group lists the app pages", ["weather", "news", "games", "maps", "boards", "mail", "calendar", "discord"].every((n) => grouped.includes(`href="/settings/${n}"`)));
   check("an app page only leads back to settings", !(await cal("/settings/mail")).includes('href="/settings/app-settings"'));
 
   // settings

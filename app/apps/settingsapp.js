@@ -69,7 +69,6 @@ export const routes = [
         ["news", "which topics and nation show up in news"],
         ["games", "which games show up on the games screen"],
         ["maps", "country and saved train routes"],
-        ["mistral", "api key, model and system prompt for the ai chat"],
         ["boards", "subreddits and default sort for boards"],
         ["mail", "messages per account and cache time"],
         ["calendar", "how long calendar events stay cached"],
@@ -238,32 +237,6 @@ ${field("to", text("to", ""))}
 <input type="submit" value="add train">
 </form>`;
       return c.send({ title: "maps", body, actions: ACTIONS });
-    },
-  },
-  {
-    // the ai's "pre-prompt": the system message describing the user's
-    // situation, sent before every conversation turn
-    method: ["GET", "POST"],
-    pattern: "/settings/mistral",
-    fn: async (c) => {
-      if (c.method === "POST") {
-        const fd = await c.form();
-        settings.set("mistral", {
-          api_key: String(fd.get("api_key") || "").trim(),
-          model: String(fd.get("model") || "").trim() || "mistral-small-latest",
-          system: String(fd.get("system") || "").trim(),
-        });
-        return c.redirect("/settings/mistral");
-      }
-      const m = settings.get("mistral");
-      const body = `
-<form method="post" action="/settings/mistral">
-${field("api key", text("api_key", m.api_key || ""))}
-${field("model", text("model", m.model || "mistral-small-latest"))}
-${field("system prompt", `<textarea name="system" rows="8">${esc(m.system || "")}</textarea>`)}
-<input type="submit" value="save">
-</form>`;
-      return c.send({ title: "mistral", body, actions: ACTIONS });
     },
   },
   {

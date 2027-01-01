@@ -22,7 +22,6 @@ const APPS = [
   { name: "Discord", module: "./apps/discord.js" },
   { name: "Calendar", module: "./apps/calendar.js" },
   { name: "Boards", module: "./apps/boards.js" },
-  { name: "Mistral", module: "./apps/mistral.js" },
   { name: "News", module: "./apps/news.js" },
   { name: "Surfer", module: "./apps/surfer.js" },
   { name: "Games", module: "./apps/games.js" },

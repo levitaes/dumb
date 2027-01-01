@@ -25,7 +25,6 @@ All credit to https://github.com/codefl0w/MiniOS for the inspiration.
 | calendar | month view and agenda with your own events to add, edit and delete. every calendar ticked in google (through a refresh token) and public apple calendar links show alongside, read only, each labelled with its calendar name |
 | news | three topics from google news rss, articles open in the reading mode |
 | surfer | search via duckduckgo lite, reading mode scores pages like a reader app, past searches saved |
-| mistral | ai chat used as a search replacement, system prompt editable in settings |
 | games | trivia and blackjack, one screen per move, built for the d-pad. minefield and sudoku with the cursor |
 
 Every app checks for its own credentials at startup and hides itself when
@@ -85,7 +84,6 @@ The code works for one device and dies after 30 minutes.
 | APPLE_CALENDAR_URLS | public icloud calendar links, comma separated. anyone with a link can read that calendar |
 | DISCORD_BOT_TOKEN, DISCORD_PUBLIC_KEY, DISCORD_GUILD_ID | discord bot, see below |
 | GEOAPIFY_API_KEY | place search, routes and map pictures for maps, free tier is plenty |
-| MISTRAL_API_KEY, MISTRAL_MODEL | ai chat, the settings app can hold the key instead |
 | NEWS_CACHE_TTL, WEATHER_CACHE_TTL, BOARDS_CACHE_TTL | optional cache minutes |
 
 ## The discord app
@@ -161,7 +159,7 @@ licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 ## Settings
 
 Theme colors, font size, which apps show and in what order, which games
-are on, weather location, train routes, mail and calendar cache, the mistral
-system prompt, home screen as a list or a grid.
+are on, weather location, train routes, mail and calendar cache, home screen
+as a list or a grid.
 All in the settings app, stored in data/settings.json. Nothing secret goes
 in there, keys live in the .env.
