@@ -22,7 +22,7 @@ const label = (a) => esc(a.count ? `${a.name} (${a.count})` : a.name);
 // the home screen as tiles, three to a row
 function homeGrid(apps) {
   const { line, accent, row_height } = settings.get("ui");
-  const pad = Math.round((Number(row_height) || 36) / 4);
+  const pad = Math.round((Number(row_height) || 36) / 6);
   // every tile is an icon over one line: the phone tabs through uneven tiles out of order
   const cells = apps.map((a) => {
     const count = a.count ? ` <span class="n">${Number(a.count)}</span>` : "";
