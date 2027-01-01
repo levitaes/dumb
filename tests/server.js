@@ -76,10 +76,13 @@ Bun.serve({
     if (path === "/token") return Response.json({ access_token: "t", expires_in: 3600 });
     if (path === "/feed.ics") return new Response(feed);
     if (path === "/calendar/v3/users/me/calendarList")
-      return Response.json({ items: [{ id: "main", selected: true, summary: "me@example.com" }, { id: "uni", selected: true, summary: "x", summaryOverride: "uni" }, { id: "off" }] });
+      return Response.json({ items: [{ id: "main", selected: true, summary: "me@example.com" }, { id: "uni", selected: true, summary: "x", summaryOverride: "uni" }, { id: "sub", selected: true, summary: "https://cal.example.org:443/export?hash=private" }, { id: "off" }] });
     if (path === "/calendar/v3/calendars/main/events") return Response.json({ items: [
       { id: "g1", summary: "dentist", start: { dateTime: "2030-03-05T09:00:00+01:00" }, end: { dateTime: "2030-03-05T10:00:00+01:00" } },
       { id: "g2", summary: "trip", start: { date: "2030-03-10" }, end: { date: "2030-03-12" } },
+    ] });
+    if (path === "/calendar/v3/calendars/sub/events") return Response.json({ items: [
+      { id: "s1", summary: "exam", start: { date: "2030-05-08" }, end: { date: "2030-05-09" } },
     ] });
     if (path === "/calendar/v3/calendars/uni/events") return Response.json({ items: [
       { id: "u2", summary: "birthday, mum", start: { date: "2030-04-20" }, end: { date: "2030-04-21" } },
@@ -301,6 +304,7 @@ async function run() {
   const named = (html, name) => html.includes(`<span class="small">${name}</span>`);
   check("apple events carry their calendar name", named(await day("2030-04-02"), "home, family"));
   check("google events carry their calendar name", named(may, "uni") && named(await day("2030-03-05"), "me"));
+  check("a calendar named by its link shows only the host", named(await day("2030-05-08"), "cal.example.org") && !(await day("2030-05-08")).includes("hash=private"));
   check("a shared event names both calendars", named(await day("2030-04-20"), "uni, home, family"));
   check("monthly repeats stop after their count", (await day("2030-04-26")).includes("rent") && !(await day("2030-05-31")).includes("rent"));
   check("alarm text is not the description", !(await day("2030-04-02")).includes("alarm text"));

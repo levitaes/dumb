@@ -116,8 +116,13 @@ async function cached(key, load) {
   }
 }
 
-// the main google calendar is named after the address, the part before the @ is enough
-const googleName = (x) => String(x.summaryOverride || x.summary || "").split("@")[0];
+// the main google calendar is named after the mail address, the part before the @ is
+// enough. a subscribed one without a name is called by its link, which can hold a
+// secret, so only the host shows
+const googleName = (x) => {
+  const name = String(x.summaryOverride || x.summary || "");
+  return /^(https?|webcal):/i.test(name) ? name.split("/")[2]?.split(":")[0] || "" : name.split("@")[0];
+};
 // apple feeds carry their name in a header line, long ones are folded
 const feedName = (text) => (text.replace(/\r?\n[ \t]/g, "").match(/^X-WR-CALNAME:(.*)$/m)?.[1] || "")
   .replace(/\\([,;\\])/g, "$1").trim();
