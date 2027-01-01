@@ -8,6 +8,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { page, esc, redirect, homeScreen } from "./lib/page.js";
 import { settings } from "./lib/settings.js";
 import { t9Page, t9Path } from "./lib/t9/editor.js";
+import { iconResponse } from "./lib/icons.js";
 import * as auth from "./lib/auth.js";
 import * as pairpin from "./lib/pairpin.js";
 import { toRe } from "./lib/web.js";
@@ -204,6 +205,7 @@ async function handle(req) {
   const method = req.method === "HEAD" ? "GET" : req.method;
 
   if (path === "/discord/interactions") return interactions(req);   // Discord signs these itself
+  if (path.startsWith("/icon/")) return iconResponse(path);
   if (path === "/login") return loginPage(req, method);
   if (path === "/pin") return pinPage(req, method);
   if (path === "/logout") {

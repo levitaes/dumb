@@ -389,9 +389,10 @@ async function run() {
   check("home is a list by default", !(await cal("/")).includes("apps-grid"));
   await post("/settings/ui", { ...ui, home: "grid" });
   const tiles = await cal("/");
-  check("home can be a grid", tiles.includes("apps-grid") && tiles.includes('<a href="/todos">Todo<br>&nbsp;</a>'));
+  check("home can be a grid", tiles.includes("apps-grid") && /<a href="\/todos"><img src="\/icon\/todo\.png\?c=[0-9a-f]+" width="22" height="22" alt=""><br>Todo</.test(tiles));
+  check("the grid icons are pngs", (await cal("/icon/todo.png")).includes("PNG"));
   await post("/settings/ui", { ...ui, home: "grid", row_height: "60" });
-  check("grid tiles follow the row height", (await cal("/")).includes("padding:14px 0;"));
+  check("grid tiles follow the row height", (await cal("/")).includes("padding:15px 0;"));
   await post("/settings/ui", { ...ui, home: "list" });
   check("and a list again", !(await cal("/")).includes("apps-grid"));
 

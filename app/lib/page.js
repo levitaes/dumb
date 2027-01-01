@@ -3,6 +3,7 @@
 // one orange accent. Every page is a full HTML document with zero JS,
 // navigable purely with a d-pad (links + forms only).
 import { settings } from "./settings.js";
+import { iconUrl, ICON_SIZE } from "./icons.js";
 
 export const esc = (v) =>
   String(v ?? "").replace(/[&<>"']/g, (c) => ({
@@ -20,19 +21,25 @@ const label = (a) => esc(a.count ? `${a.name} (${a.count})` : a.name);
 
 // the home screen as tiles, three to a row
 function homeGrid(apps) {
-  const { line, row_height, font_size } = settings.get("ui");
-  // padding rather than line height, which old phone browsers may ignore
-  const pad = Math.max(0, Math.round(((Number(row_height) || 36) - (Number(font_size) || 14) * 0.86 * 1.3 * 2) / 2));
-  // every tile has two lines: the phone tabs through uneven tiles out of order
-  const cells = apps.map((a) => `<td><a href="${esc(a.url)}">${esc(a.name)}<br>${a.count ? `(${Number(a.count)})` : "&nbsp;"}</a></td>`);
+  const { line, accent, row_height } = settings.get("ui");
+  const pad = Math.round((Number(row_height) || 36) / 4);
+  // every tile is an icon over one line: the phone tabs through uneven tiles out of order
+  const cells = apps.map((a) => {
+    const count = a.count ? ` <span class="n">${Number(a.count)}</span>` : "";
+    const icon = `<img src="${esc(iconUrl(a.name.toLowerCase()))}" width="${ICON_SIZE}" height="${ICON_SIZE}" alt="">`;
+    return `<td><a href="${esc(a.url)}">${icon}<br>${esc(a.name)}${count}</a></td>`;
+  });
   while (cells.length % 3) cells.push("<td></td>");
   let rows = "";
   for (let i = 0; i < cells.length; i += 3) rows += `<tr>${cells.slice(i, i + 3).join("")}</tr>`;
   return {
     body: `<table class="apps-grid">${rows}</table>`,
     css: `.apps-grid{width:100%;table-layout:fixed;border-collapse:collapse;text-align:center;}
-.apps-grid td{border:1px solid ${line};padding:0;}
-.apps-grid a{display:block;font-weight:bold;font-size:0.86em;padding:${pad}px 0;}`,
+.apps-grid td{border-bottom:1px solid ${line};padding:0;}
+.apps-grid tr:last-child td{border-bottom:0;}
+.apps-grid a{display:block;font-size:0.8em;padding:${pad}px 0;}
+.apps-grid img{border:0;}
+.apps-grid .n{color:${accent};}`,
   };
 }
 
